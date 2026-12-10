@@ -234,7 +234,12 @@ export function buildCrawler(M, T) {
 
   /* ---------------- main hull ---------------- */
   add(at(boxMesh(11.6, 5.6, 21.0, M.hull), 0, 16.0, 0));
-  add(at(boxMesh(9.4, 1.5, 17.5, dark), 0, 12.7, 0)); // belly
+  // belly: four slabs round the hatch opening (x ±4.0, z -8.4 to 0.25), so
+  // the hold is a real hole and not a panel painted on the underside
+  add(at(boxMesh(0.7, 1.5, 17.5, dark), -4.35, 12.7, 0));
+  add(at(boxMesh(0.7, 1.5, 17.5, dark), 4.35, 12.7, 0));
+  add(at(boxMesh(8.0, 1.5, 8.5, dark), 0, 12.7, 4.5));
+  add(at(boxMesh(8.0, 1.5, 0.35, dark), 0, 12.7, -8.575));
   add(at(boxMesh(12.2, 0.5, 21.6, M.chassis), 0, 18.95, 0)); // deck plate
 
   // livery bands, patch plates and grime lines on both flanks
@@ -566,30 +571,99 @@ export function buildCrawler(M, T) {
   mastBox.position.set(-5.45, 23.35, -9.5);
   add(mastBox);
 
-  /* ---------------- stern loading ramp ---------------- */
-  add(strut(V(0, 13.1, -10.8), V(0, 2.3, -16.4), 4.8, 0.32, patch));
-  // treads and kerbs, so it reads as a ramp and not a hanging plate
-  for (let i = 1; i < 13; i++) {
-    const k = i / 13;
-    add(at(boxMesh(4.5, 0.16, 0.5, M.steel), 0, 13.1 - 10.8 * k + 0.2, -10.8 - 5.6 * k));
-  }
+  /* ---------------- belly hatch and the crane run ---------------- */
+  // No ramp. The hull opens along its belly at the stern: two doors swing down
+  // on rams, and a run of three bridge cranes hoists cargo up through the gap.
+  const HATCH_Z = -4.2;
+  const HATCH_Y = 11.8;
+  const HALF_W = 3.8;
+  const HALF_D = 4.2;
+
+  // coaming round the opening, hazard striped on the outside
+  add(at(boxMesh(HALF_W * 2 + 0.8, 0.5, 0.4, M.chassis), 0, HATCH_Y, HATCH_Z - HALF_D - 0.4));
+  add(at(boxMesh(HALF_W * 2 + 0.8, 0.5, 0.4, M.chassis), 0, HATCH_Y, HATCH_Z + HALF_D + 0.4));
   for (const s of [1, -1]) {
-    add(strut(V(2.3 * s, 13.35, -10.9), V(2.3 * s, 2.55, -16.3), 0.34, 0.2, M.chassis));
-    add(at(boxMesh(0.3, 0.3, 0.3, M.hazard), 2.3 * s, 7.8, -13.55));
+    add(at(boxMesh(0.4, 0.5, HALF_D * 2 + 1.2, M.chassis), s * (HALF_W + 0.4), HATCH_Y, HATCH_Z));
+    add(at(boxMesh(0.2, 0.14, HALF_D * 2 + 0.6, M.hazard), s * (HALF_W + 0.56), HATCH_Y - 0.2, HATCH_Z));
   }
-  // bearers under the ramp, so the underside is structure rather than a plate
-  for (const bx of [-1.5, 0, 1.5]) {
-    add(strut(V(bx, 12.85, -10.95), V(bx, 2.15, -16.45), 0.2, 0.2, M.chassis));
+  for (const dz of [-1, 1]) {
+    add(at(boxMesh(HALF_W * 2 + 0.4, 0.14, 0.2, M.hazard), 0, HATCH_Y - 0.2, HATCH_Z + dz * (HALF_D + 0.42)));
   }
-  for (let i = 1; i < 7; i++) {
-    const k = i / 7;
-    add(at(boxMesh(4.6, 0.2, 0.2, M.steel), 0, 13.0 - 10.6 * k - 0.18, -10.95 - 5.5 * k));
+
+  // the hold under the hatch: a lit deck and a glow along the rim, so the
+  // opening reads as a working space and not as a black hole
+  add(at(boxMesh(HALF_W * 2 - 0.2, 1.1, HALF_D * 2 - 0.2, warm), 0, HATCH_Y + 0.3, HATCH_Z));
+  for (const s of [1, -1]) {
+    add(at(boxMesh(0.08, 0.3, HALF_D * 2 - 0.4, warm), s * (HALF_W - 0.06), HATCH_Y - 0.15, HATCH_Z));
   }
-  add(strut(V(-2.5, 13.4, -10.8), V(-2.5, 3.0, -16.1), 0.14, 0.14, M.steel));
-  add(strut(V(2.5, 13.4, -10.8), V(2.5, 3.0, -16.1), 0.14, 0.14, M.steel));
-  add(at(boxMesh(5.0, 0.4, 1.2, M.hazard), 0, 2.1, -16.5));
-  // ramp winch
-  add(at(boxMesh(0.6, 0.6, 0.6, M.chassis), 0, 14.0, -9.6));
+  add(at(boxMesh(HALF_W * 2 - 0.4, 0.3, 0.08, warm), 0, HATCH_Y - 0.15, HATCH_Z - HALF_D + 0.08));
+  add(at(boxMesh(HALF_W * 2 - 0.6, 0.5, 0.6, dark), 0, HATCH_Y + 0.42, HATCH_Z - HALF_D + 0.6));
+
+  // two belly doors, hinged on their long edges and swung down on rams
+  for (const s of [1, -1]) {
+    const hinge = new THREE.Group();
+    hinge.position.set(s * (HALF_W + 0.12), HATCH_Y - 0.1, HATCH_Z);
+    hinge.rotation.z = s * 1.15;
+    add(hinge);
+
+    const leaf = boxMesh(HALF_W - 0.04, 0.26, HALF_D * 2 - 0.08, M.legPlate);
+    leaf.position.x = (-s * (HALF_W - 0.04)) / 2;
+    hinge.add(leaf);
+    // ribs and a hazard edge on the inside face of the door
+    for (const dz of [-2.0, 0, 2.0]) {
+      hinge.add(at(boxMesh(HALF_W - 0.4, 0.14, 0.3, M.chassis), (-s * (HALF_W - 0.04)) / 2, 0.18, dz));
+    }
+    hinge.add(at(boxMesh(0.22, 0.12, HALF_D * 2 - 0.3, M.hazard), -s * (HALF_W - 0.06), 0.16, 0));
+
+    const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, HALF_D * 2, 10), M.steel);
+    pin.rotation.x = Math.PI / 2;
+    hinge.add(pin);
+
+    // ram from the hull down onto the open door
+    add(rod(
+      V(s * (HALF_W + 0.55), 13.1, HATCH_Z + 1.6),
+      V(s * (HALF_W + 1.85), 10.3, HATCH_Z + 1.6),
+      0.12, M.steel, 8,
+    ));
+  }
+
+  // a run of three bridge cranes on a pair of belly rails
+  for (const s of [1, -1]) {
+    add(at(boxMesh(0.28, 0.32, HALF_D * 2 + 1.4, M.chassis), s * (HALF_W + 0.1), HATCH_Y - 0.35, HATCH_Z));
+  }
+  const craneZ = [-1.4, -4.2, -7.0];
+  craneZ.forEach((cz, i) => {
+    const g = new THREE.Group();
+    g.position.set(0, HATCH_Y - 0.35, cz);
+    add(g);
+
+    // bridge beam and its trolley
+    g.add(at(boxMesh(HALF_W * 2 + 0.44, 0.26, 0.44, M.legDark), 0, 0, 0));
+    g.add(at(boxMesh(1.15, 0.6, 0.8, M.legPlate), 0, 0.18, 0));
+    g.add(at(boxMesh(1.25, 0.14, 0.9, M.hazard), 0, 0.5, 0));
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.7, 10), M.steel);
+    drum.rotation.z = Math.PI / 2;
+    drum.position.set(0, 0.1, 0.55);
+    g.add(drum);
+
+    // cable, block and hook
+    const drop = 2.2 + i * 0.45;
+    g.add(rod(V(0, -0.15, 0), V(0, -drop, 0), 0.035, M.steel, 5));
+    g.add(at(boxMesh(0.34, 0.3, 0.34, M.chassis), 0, -drop - 0.18, 0));
+    const hook = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.05, 5, 10), M.steel);
+    hook.position.set(0, -drop - 0.48, 0);
+    hook.rotation.y = Math.PI / 2;
+    g.add(hook);
+
+    // one crane carries a crate, one a fuel drum, one runs empty
+    if (i === 1) {
+      g.add(at(boxMesh(1.5, 1.3, 1.5, M.legPlate), 0, -drop - 1.2, 0));
+      g.add(at(boxMesh(1.55, 0.2, 1.55, M.hazard), 0, -drop - 0.7, 0));
+    } else if (i === 2) {
+      g.add(at(new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 1.5, 12), rust), 0, -drop - 1.05, 0));
+      g.add(at(new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.05, 5, 10), M.steel), 0, -drop - 0.5, 0));
+    }
+  });
 
   /* ---------------- the scavenger layers ---------------- */
   const scav = buildScavenger(M, T);
