@@ -513,7 +513,7 @@ function updateUI() {
           ? 'Drag to look around the mech bay · press 2 for the bridge'
           : mode === 'cutaway'
             ? 'Hull ghosted · drag to orbit · press 2, 3 or 4 to step inside'
-            : 'Drag to orbit · scroll to zoom · click a marker';
+            : 'Drag to orbit · scroll to zoom · click a marker or the bay switch';
 }
 
 function setMode(next) {
@@ -565,6 +565,41 @@ window.addEventListener('pointermove', (e) => {
 window.addEventListener('pointerup', () => {
   dragging = false;
   renderer.domElement.style.cursor = '';
+});
+
+/* ------------------------------------------------------------------ */
+/* Bay light switch                                                    */
+/* ------------------------------------------------------------------ */
+// The switch is a real object on the hull, so it is picked with a ray. A drag
+// that orbits the camera must not flip it: only a short, still click counts.
+const raycaster = new THREE.Raycaster();
+const pick = new THREE.Vector2();
+let pressAt = null;
+let bayLightsOn = true;
+
+function setBayLights(on) {
+  bayLightsOn = on;
+  crawler.bayLamps.forEach((m) => {
+    m.visible = on;
+  });
+  crawler.baySwitch.lever.rotation.z = on ? -0.45 : 0.45;
+  crawler.baySwitch.indicator.material = on ? crawler.baySwitch.onMat : crawler.baySwitch.offMat;
+  requestRender(2);
+}
+
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  pressAt = { x: e.clientX, y: e.clientY };
+});
+
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!pressAt) return;
+  const moved = Math.hypot(e.clientX - pressAt.x, e.clientY - pressAt.y);
+  pressAt = null;
+  if (moved > 6 || isRoom(mode) || tween) return;
+
+  pick.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
+  raycaster.setFromCamera(pick, camera);
+  if (raycaster.intersectObject(crawler.baySwitch.group, true).length) setBayLights(!bayLightsOn);
 });
 
 /* ------------------------------------------------------------------ */

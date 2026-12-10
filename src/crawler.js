@@ -242,6 +242,9 @@ export function buildCrawler(M, T) {
   const HALF_D = 4.2; // half the opening along the hull
   const RIM = 0.3; // coaming thickness round the opening
 
+  // every bay lamp hangs off the one switch on the flank
+  const bayLamps = [];
+
   /* ---------------- main hull ---------------- */
   add(at(boxMesh(11.6, 5.6, 21.0, M.hull), 0, 16.0, 0));
   // belly: four slabs round the hatch opening, so the hold is a real hole and
@@ -332,8 +335,8 @@ export function buildCrawler(M, T) {
 
     // work lamp over the door, and a lit kerb at the foot of the opening
     add(at(boxMesh(0.34, 0.16, 3.9, M.chassis), 7.02 * side, 17.24, z));
-    add(at(boxMesh(0.22, 0.09, 3.6, lamp), 7.06 * side, 17.16, z));
-    add(at(boxMesh(0.16, 0.1, 4.2, lamp), 6.6 * side, 13.92, z));
+    bayLamps.push(add(at(boxMesh(0.22, 0.09, 3.6, lamp), 7.06 * side, 17.16, z)));
+    bayLamps.push(add(at(boxMesh(0.16, 0.1, 4.2, lamp), 6.6 * side, 13.92, z)));
   }
 
   for (const s of [1, -1]) {
@@ -341,6 +344,34 @@ export function buildCrawler(M, T) {
     bay(s, 0, 'craft', rustDark, false, false);
     bay(s, 6.4, 'cantina', rust, false, true);
   }
+
+  /* ---------------- bay light switch ---------------- */
+  // One big knife switch on the starboard flank, between the crafting and
+  // cantina bays. Every lamp over a bay door and under the hatch hangs off it.
+  const baySwitch = new THREE.Group();
+  baySwitch.position.set(5.86, 14.35, 3.1);
+  baySwitch.scale.setScalar(1.5); // big enough to spot and hit from the home view
+  add(baySwitch);
+  baySwitch.add(at(boxMesh(0.16, 1.15, 0.85, M.chassis), 0, 0, 0));
+  baySwitch.add(at(boxMesh(0.1, 0.95, 0.66, dark), 0.08, 0, 0));
+  baySwitch.add(at(boxMesh(0.06, 0.22, 0.7, M.hazard), 0.14, -0.46, 0));
+
+  const lever = new THREE.Group();
+  lever.position.set(0.12, 0.1, 0);
+  baySwitch.add(lever);
+  lever.add(at(boxMesh(0.1, 0.5, 0.12, M.steel), 0, 0.25, 0));
+  lever.add(at(new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), M.livery), 0, 0.52, 0));
+  lever.rotation.z = -0.45;
+
+  const onMat = new THREE.MeshStandardMaterial({ color: 0x0d2416, emissive: 0x62ff9a, emissiveIntensity: 2.4, roughness: 0.5 });
+  const offMat = new THREE.MeshStandardMaterial({ color: 0x2a1410, emissive: 0x401008, emissiveIntensity: 0.6, roughness: 0.6 });
+  const indicator = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), onMat);
+  indicator.position.set(0.16, 0.42, 0);
+  baySwitch.add(indicator);
+
+  // bracket and the conduit that carries the feed back into the hull
+  baySwitch.add(at(boxMesh(0.3, 0.12, 0.12, M.chassis), -0.1, 0.5, 0));
+  add(tube([V(5.86, 14.9, 3.1), V(5.9, 15.5, 3.4), V(5.9, 16.3, 3.7)], 0.05, M.rubber));
 
   /* ---------------- hull greebles ---------------- */
   for (const s of [1, -1]) {
@@ -618,10 +649,10 @@ export function buildCrawler(M, T) {
 
   // lamps under the rim, so the hold and the open doors are lit
   for (const s of [1, -1]) {
-    add(at(boxMesh(0.12, 0.1, HALF_D * 2 - 0.4, lamp), s * (HALF_W - 0.2), HATCH_Y - 0.05, HATCH_Z));
+    bayLamps.push(add(at(boxMesh(0.12, 0.1, HALF_D * 2 - 0.4, lamp), s * (HALF_W - 0.2), HATCH_Y - 0.05, HATCH_Z)));
   }
   for (const dz of [-1, 1]) {
-    add(at(boxMesh(HALF_W * 2 - 0.4, 0.1, 0.12, lamp), 0, HATCH_Y - 0.05, HATCH_Z + dz * (HALF_D - 0.2)));
+    bayLamps.push(add(at(boxMesh(HALF_W * 2 - 0.4, 0.1, 0.12, lamp), 0, HATCH_Y - 0.05, HATCH_Z + dz * (HALF_D - 0.2))));
   }
 
   // the hold under the hatch: a lit deck and a glow along the rim, so the
@@ -649,7 +680,9 @@ export function buildCrawler(M, T) {
     }
     hinge.add(at(boxMesh(0.22, 0.12, HALF_D * 2 - 0.3, M.hazard), -s * (HALF_W - 0.06), 0.16, 0));
     // lamp bar on the inner face of the door
-    hinge.add(at(boxMesh(0.14, 0.06, HALF_D * 2 - 0.8, lamp), (-s * (HALF_W - 0.04)) / 2, -0.16, 0));
+    const doorLamp = at(boxMesh(0.14, 0.06, HALF_D * 2 - 0.8, lamp), (-s * (HALF_W - 0.04)) / 2, -0.16, 0);
+    hinge.add(doorLamp);
+    bayLamps.push(doorLamp);
 
     const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, HALF_D * 2, 10), M.steel);
     pin.rotation.x = Math.PI / 2;
@@ -787,6 +820,8 @@ export function buildCrawler(M, T) {
     emissive: { beacon, mast: mastBox },
     scale: SCALE,
     machine,
+    bayLamps,
+    baySwitch: { group: baySwitch, lever, indicator, onMat, offMat },
     town: town.group,
     deck: 19.2 * SCALE,
     buildings: town.buildings,
