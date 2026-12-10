@@ -307,6 +307,19 @@ orbit.autoRotateSpeed = 0.14;
 orbit.addEventListener('change', () => requestRender(2));
 orbit.update();
 
+// Come back to the slow turn a few seconds after the viewer lets go, so the
+// camera does not fight their own drag.
+let orbitHold = 0;
+function holdAutoRotate() {
+  orbit.autoRotate = false;
+  clearTimeout(orbitHold);
+  orbitHold = setTimeout(() => {
+    if (!isRoom(mode)) orbit.autoRotate = true;
+  }, 4000);
+}
+orbit.addEventListener('start', holdAutoRotate);
+
+
 const look = { yaw: Math.PI, pitch: -0.05 };
 let mode = 'exterior';
 let tween = null;
@@ -742,6 +755,23 @@ function updateHotspots() {
     placedLabels.push({ x: tx, y: ty, w, h: hh });
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Shadows                                                             */
+/* ------------------------------------------------------------------ */
+// The shadow map is redrawn now and then for the walking legs and the working
+// cranes, so the pass has to stay cheap. Only big parts go back in it: at this
+// size a rivet, a railing or a crate casts nothing you can see, and there are
+// more than a thousand of them.
+scene.updateMatrixWorld(true);
+const shadowScale = new THREE.Vector3();
+const SHADOW_MIN = 10; // world metres
+scene.traverse((o) => {
+  if (!o.isMesh || !o.castShadow) return;
+  if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+  const s = o.getWorldScale(shadowScale);
+  if (o.geometry.boundingSphere.radius * Math.max(s.x, s.y, s.z) < SHADOW_MIN) o.castShadow = false;
+});
 
 /* ------------------------------------------------------------------ */
 /* Cranes                                                              */
