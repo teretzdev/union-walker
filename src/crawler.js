@@ -232,14 +232,35 @@ export function buildCrawler(M, T) {
     for (const sx of [1, -1]) leg(sx, sz);
   }
 
+  /* ---------------- belly hatch geometry ---------------- */
+  // One source of truth for the loading hatch. The cut in the belly, the
+  // coaming, the doors and the crane rails all read these values, so the
+  // opening and the hatch cannot drift apart.
+  const HATCH_Z = -3.9; // centre of the opening along the hull
+  const HATCH_Y = 11.8; // rim height, just under the belly plate
+  const HALF_W = 3.8; // half the opening across the hull
+  const HALF_D = 4.2; // half the opening along the hull
+  const RIM = 0.3; // coaming thickness round the opening
+
   /* ---------------- main hull ---------------- */
   add(at(boxMesh(11.6, 5.6, 21.0, M.hull), 0, 16.0, 0));
-  // belly: four slabs round the hatch opening (x ±4.0, z -8.4 to 0.25), so
-  // the hold is a real hole and not a panel painted on the underside
-  add(at(boxMesh(0.7, 1.5, 17.5, dark), -4.35, 12.7, 0));
-  add(at(boxMesh(0.7, 1.5, 17.5, dark), 4.35, 12.7, 0));
-  add(at(boxMesh(8.0, 1.5, 8.5, dark), 0, 12.7, 4.5));
-  add(at(boxMesh(8.0, 1.5, 0.35, dark), 0, 12.7, -8.575));
+  // belly: four slabs round the hatch opening, so the hold is a real hole and
+  // not a panel painted on the underside. The cut is one coaming thickness
+  // wider than the doors, so the rim always covers its edges.
+  {
+    const HW = 4.7; // belly half width
+    const HD = 8.75; // belly half length
+    const T = 1.5; // belly thickness
+    const Y = 12.7; // belly centre height
+    const cutW = HALF_W + RIM;
+    const cutZ0 = HATCH_Z - HALF_D - RIM;
+    const cutZ1 = HATCH_Z + HALF_D + RIM;
+    for (const s of [1, -1]) {
+      add(at(boxMesh(HW - cutW, T, HD * 2, dark), s * (cutW + (HW - cutW) / 2), Y, 0));
+    }
+    add(at(boxMesh(cutW * 2, T, HD - cutZ1, dark), 0, Y, (cutZ1 + HD) / 2));
+    add(at(boxMesh(cutW * 2, T, cutZ0 + HD, dark), 0, Y, (cutZ0 - HD) / 2));
+  }
   add(at(boxMesh(12.2, 0.5, 21.6, M.chassis), 0, 18.95, 0)); // deck plate
 
   // livery bands, patch plates and grime lines on both flanks
@@ -574,20 +595,20 @@ export function buildCrawler(M, T) {
   /* ---------------- belly hatch and the crane run ---------------- */
   // No ramp. The hull opens along its belly at the stern: two doors swing down
   // on rams, and a run of three bridge cranes hoists cargo up through the gap.
-  const HATCH_Z = -4.2;
-  const HATCH_Y = 11.8;
-  const HALF_W = 3.8;
-  const HALF_D = 4.2;
+  // HATCH_Z, HATCH_Y, HALF_W, HALF_D and RIM are set with the belly above.
 
   // coaming round the opening, hazard striped on the outside
-  add(at(boxMesh(HALF_W * 2 + 0.8, 0.5, 0.4, M.chassis), 0, HATCH_Y, HATCH_Z - HALF_D - 0.4));
-  add(at(boxMesh(HALF_W * 2 + 0.8, 0.5, 0.4, M.chassis), 0, HATCH_Y, HATCH_Z + HALF_D + 0.4));
+  for (const dz of [-1, 1]) {
+    add(at(boxMesh((HALF_W + RIM) * 2, 0.5, RIM, M.chassis), 0, HATCH_Y, HATCH_Z + dz * (HALF_D + RIM / 2)));
+  }
   for (const s of [1, -1]) {
-    add(at(boxMesh(0.4, 0.5, HALF_D * 2 + 1.2, M.chassis), s * (HALF_W + 0.4), HATCH_Y, HATCH_Z));
-    add(at(boxMesh(0.2, 0.14, HALF_D * 2 + 0.6, M.hazard), s * (HALF_W + 0.56), HATCH_Y - 0.2, HATCH_Z));
+    add(at(boxMesh(RIM, 0.5, (HALF_D + RIM) * 2, M.chassis), s * (HALF_W + RIM / 2), HATCH_Y, HATCH_Z));
+  }
+  for (const s of [1, -1]) {
+    add(at(boxMesh(0.2, 0.14, (HALF_D + RIM) * 2, M.hazard), s * (HALF_W + RIM + 0.16), HATCH_Y - 0.2, HATCH_Z));
   }
   for (const dz of [-1, 1]) {
-    add(at(boxMesh(HALF_W * 2 + 0.4, 0.14, 0.2, M.hazard), 0, HATCH_Y - 0.2, HATCH_Z + dz * (HALF_D + 0.42)));
+    add(at(boxMesh((HALF_W + RIM) * 2, 0.14, 0.2, M.hazard), 0, HATCH_Y - 0.2, HATCH_Z + dz * (HALF_D + RIM + 0.16)));
   }
 
   // the hold under the hatch: a lit deck and a glow along the rim, so the
@@ -602,7 +623,7 @@ export function buildCrawler(M, T) {
   // two belly doors, hinged on their long edges and swung down on rams
   for (const s of [1, -1]) {
     const hinge = new THREE.Group();
-    hinge.position.set(s * (HALF_W + 0.12), HATCH_Y - 0.1, HATCH_Z);
+    hinge.position.set(s * (HALF_W + RIM / 2), HATCH_Y - 0.1, HATCH_Z);
     hinge.rotation.z = s * 1.15;
     add(hinge);
 
