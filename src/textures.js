@@ -543,6 +543,128 @@ function makeScreen(kind) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Running-gear armour: riveted plate, chipped paint, dust and oil      */
+/* ------------------------------------------------------------------ */
+function legTexture() {
+  const S = 512;
+  const { c, x } = cv(S, S);
+
+  x.fillStyle = '#d3cebf';
+  x.fillRect(0, 0, S, S);
+
+  // uneven paint, so a big plate never reads as one flat tone
+  for (let i = 0; i < 420; i++) {
+    x.globalAlpha = rand(0.015, 0.055);
+    x.fillStyle = Math.random() < 0.5 ? '#ffffff' : '#5e635b';
+    x.beginPath();
+    x.arc(rand(0, S), rand(0, S), rand(16, 110), 0, Math.PI * 2);
+    x.fill();
+  }
+  x.globalAlpha = 1;
+
+  // two big plates each way, welded, so the surface does not read as tiles
+  const cols = 2;
+  const rows = 2;
+  const cw = S / cols;
+  const ch = S / rows;
+  for (let i = 0; i <= cols; i++) {
+    x.fillStyle = 'rgba(32,36,34,0.34)';
+    x.fillRect(i * cw - 2, 0, 5, S);
+    x.fillStyle = 'rgba(255,255,255,0.14)';
+    x.fillRect(i * cw + 3, 0, 3, S);
+  }
+  for (let j = 0; j <= rows; j++) {
+    x.fillStyle = 'rgba(32,36,34,0.4)';
+    x.fillRect(0, j * ch - 3, S, 7);
+    x.fillStyle = 'rgba(255,255,255,0.12)';
+    x.fillRect(0, j * ch + 4, S, 3);
+  }
+  // weld beads along the horizontal joints
+  x.lineCap = 'round';
+  for (let j = 0; j <= rows; j++) {
+    x.strokeStyle = 'rgba(80,76,68,0.34)';
+    x.lineWidth = 5;
+    x.beginPath();
+    for (let xx = 0; xx <= S; xx += 10) {
+      const yy = j * ch + 1 + Math.sin(xx * 0.24) * 1.8;
+      if (xx === 0) x.moveTo(xx, yy); else x.lineTo(xx, yy);
+    }
+    x.stroke();
+  }
+  x.lineCap = 'butt';
+
+  // a sparse line of rivets set in from each joint
+  const bolt = (px, py) => {
+    x.fillStyle = 'rgba(28,32,30,0.45)';
+    x.beginPath(); x.arc(px + 1.2, py + 1.4, 4, 0, Math.PI * 2); x.fill();
+    const g = x.createRadialGradient(px - 1.2, py - 1.2, 1, px, py, 3.8);
+    g.addColorStop(0, '#efebe0');
+    g.addColorStop(0.6, '#a7ada6');
+    g.addColorStop(1, '#6e746d');
+    x.fillStyle = g;
+    x.beginPath(); x.arc(px, py, 3.5, 0, Math.PI * 2); x.fill();
+  };
+  for (let j = 0; j <= rows; j++) for (let xx = 40; xx < S; xx += 84) bolt(xx, j * ch + 20);
+  for (let i = 0; i <= cols; i++) for (let y = 60; y < S; y += 126) bolt(i * cw + 20, y);
+
+  // scratches down to bare metal
+  for (let i = 0; i < 110; i++) {
+    const px = rand(0, S);
+    const py = rand(0, S);
+    const len = rand(6, 58);
+    const a = rand(-0.35, 0.35);
+    x.strokeStyle = `rgba(245,243,236,${rand(0.05, 0.16)})`;
+    x.lineWidth = rand(0.5, 1.6);
+    x.beginPath();
+    x.moveTo(px, py);
+    x.lineTo(px + Math.cos(a) * len, py + Math.sin(a) * len);
+    x.stroke();
+  }
+
+  // chipped paint, a few big flakes among the small ones
+  for (let i = 0; i < 70; i++) {
+    const px = Math.random() < 0.5 ? rand(0, S) : Math.round(rand(0, cols)) * cw + rand(-8, 8);
+    x.fillStyle = `rgba(64,68,64,${rand(0.2, 0.5)})`;
+    x.beginPath();
+    x.ellipse(px, rand(0, S), rand(2, 10), rand(1.4, 5), rand(0, 3), 0, Math.PI * 2);
+    x.fill();
+  }
+
+  // rust bleeding down from fixings
+  for (let i = 0; i < 36; i++) {
+    const px = rand(0, S);
+    const py = rand(0, S * 0.7);
+    const len = rand(30, 150);
+    const g = x.createLinearGradient(px, py, px, py + len);
+    g.addColorStop(0, `rgba(122,62,28,${rand(0.24, 0.5)})`);
+    g.addColorStop(0.55, `rgba(96,52,26,${rand(0.1, 0.2)})`);
+    g.addColorStop(1, 'rgba(96,52,26,0)');
+    x.fillStyle = g;
+    x.fillRect(px, py, rand(2, 7), len);
+  }
+
+  // oil and grease runs, thin and dark
+  for (let i = 0; i < 14; i++) {
+    const px = rand(0, S);
+    const py = rand(0, S * 0.6);
+    const len = rand(50, 190);
+    const g = x.createLinearGradient(px, py, px, py + len);
+    g.addColorStop(0, `rgba(24,26,24,${rand(0.2, 0.42)})`);
+    g.addColorStop(1, 'rgba(24,26,24,0)');
+    x.fillStyle = g;
+    x.fillRect(px, py, rand(1, 4), len);
+  }
+
+  // dust caked into the lower panels
+  for (let i = 0; i < 90; i++) {
+    x.fillStyle = `rgba(${rand(150, 176) | 0},${rand(132, 156) | 0},${rand(104, 124) | 0},${rand(0.05, 0.16)})`;
+    x.beginPath();
+    x.ellipse(rand(0, S), rand(0, S), rand(8, 46), rand(4, 22), rand(0, 3), 0, Math.PI * 2);
+    x.fill();
+  }
+
+  return toTexture(c);
+}
 
 /* ------------------------------------------------------------------ */
 /* Bay signage                                                         */
@@ -630,6 +752,7 @@ function holomapTexture() {
 export function createTextures() {
   return {
     panel: panelTexture(),
+    leg: legTexture(),
     wall: wallTexture(),
     roof: roofTexture(),
     hazard: hazardTexture(),
@@ -669,6 +792,31 @@ export function createMaterials(T) {
   const hull = paint(0xc7bda8, 0.55);
   const livery = paint(0xd2601c, 0.5);
   const chassis = paint(0x3b4042, 0.62);
+
+  // running gear wears a heavier, dirtier paint than the hull
+  const legPlate = new THREE.MeshStandardMaterial({
+    map: T.leg,
+    bumpMap: T.leg,
+    bumpScale: 0.02,
+    color: 0x59625f,
+    roughness: 0.82,
+    metalness: 0.42,
+    envMapIntensity: 0.85,
+  });
+  const legDark = new THREE.MeshStandardMaterial({
+    map: T.leg,
+    color: 0x24292a,
+    roughness: 0.9,
+    metalness: 0.45,
+  });
+  const legDust = new THREE.MeshStandardMaterial({
+    map: T.leg,
+    bumpMap: T.leg,
+    bumpScale: 0.015,
+    color: 0x5f5647,
+    roughness: 0.97,
+    metalness: 0.1,
+  });
 
   const steel = new THREE.MeshStandardMaterial({
     color: 0xa9aeb1,
@@ -715,6 +863,9 @@ export function createMaterials(T) {
     livery,
     accent: livery,
     chassis,
+    legPlate,
+    legDark,
+    legDust,
     steel,
     rubber,
     hazard,
