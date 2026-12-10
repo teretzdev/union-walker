@@ -74,7 +74,10 @@ export function buildCrawler(M, T) {
     add(m);
   };
 
+  const legs = [];
+
   function leg(sx, sz) {
+    const first = machine.children.length; // the parts this leg adds
     const fz = sz; // the front pair splays forward, the rear pair backward
     // Moveen-style running gear: a two-knee leg that swings out of the hull,
     // bends at a high knee, then angles back in to a small splayed foot. The
@@ -226,6 +229,19 @@ export function buildCrawler(M, T) {
     for (const bx of [-0.62, 0.62]) {
       add(at(boxMesh(0.22, 0.5, 1.15, M.legDust), ankle.x + bx, 1.15, ankle.z));
     }
+
+    // Gather the parts into a group pinned at the hip, so the leg can step.
+    // The parts were placed in machine space, so each one moves back by the hip.
+    const lg = new THREE.Group();
+    lg.position.copy(hip);
+    for (const part of machine.children.slice(first)) {
+      machine.remove(part);
+      part.position.sub(hip);
+      lg.add(part);
+    }
+    machine.add(lg);
+    // diagonal pairs step together, like a trot
+    legs.push({ group: lg, sz, phase: sx * sz > 0 ? 0 : Math.PI });
   }
 
   for (const sz of [1, -1]) {
@@ -842,6 +858,7 @@ export function buildCrawler(M, T) {
     emissive: { beacon, mast: mastBox },
     scale: SCALE,
     machine,
+    legs,
     bayLamps,
     baySwitch: { group: baySwitch, lever, indicator, onMat, offMat },
     town: town.group,

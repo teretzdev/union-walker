@@ -302,7 +302,7 @@ orbit.minDistance = 60;
 orbit.maxDistance = 1500;
 orbit.maxPolarAngle = Math.PI * 0.495;
 orbit.enablePan = false;
-orbit.autoRotate = false;
+orbit.autoRotate = true; // a slow turn, so the crawler shows itself
 orbit.autoRotateSpeed = 0.14;
 orbit.addEventListener('change', () => requestRender(2));
 orbit.update();
@@ -532,6 +532,7 @@ function setMode(next) {
     setFaded(next === 'cutaway');
   }
 
+  orbit.autoRotate = !isRoom(next);
   mode = next;
   card.classList.remove('open');
   updateUI();
@@ -768,6 +769,18 @@ function animateCranes(t) {
   }
 }
 
+// A slow plod. Each leg shortens on the rams to lift its foot, so the foot
+// never sinks into the ground, and the hull rides the gait.
+function animateWalk(t) {
+  for (const l of crawler.legs) {
+    const s = Math.sin(t * 0.9 + l.phase);
+    l.group.scale.y = 1 - 0.035 * Math.max(0, s);
+    l.group.rotation.x = -l.sz * 0.012 * s;
+  }
+  crawler.machine.position.y = Math.sin(t * 1.8) * 1.2;
+  crawler.machine.rotation.z = Math.sin(t * 0.9) * 0.003;
+}
+
 /* ------------------------------------------------------------------ */
 /* Frame loop                                                          */
 /* ------------------------------------------------------------------ */
@@ -792,7 +805,10 @@ function frame(now) {
 
   // The crew and guns stand where they were placed. The cranes work, so the
   // loop keeps drawing while they move. The screens are painted once.
-  if (moving) animateCranes(now / 1000);
+  if (moving) {
+    animateCranes(now / 1000);
+    animateWalk(now / 1000);
+  }
 
   if (!screensDrawn) {
     screensDrawn = true;
@@ -843,9 +859,9 @@ function frame(now) {
     renderer.shadowMap.autoUpdate = false;
     shadowsFrozen = true;
   }
-  // a shadow pass costs about three frames, so only do it while the camera is
-  // still, where the hitch cannot be seen
-  if (moving && !dragging && !tween && now - lastShadow > 1200) {
+  // a shadow pass costs about three frames, so keep it rare: once every five
+  // seconds, and never in the middle of a drag
+  if (moving && !dragging && !tween && now - lastShadow > 5000) {
     lastShadow = now;
     renderer.shadowMap.needsUpdate = true;
   }
