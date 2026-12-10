@@ -701,37 +701,58 @@ export function buildCrawler(M, T) {
     add(at(boxMesh(0.28, 0.32, HALF_D * 2 + 1.4, M.chassis), s * (HALF_W + 0.1), HATCH_Y - 0.35, HATCH_Z));
   }
   const craneZ = [-1.4, -4.2, -7.0];
+  const bellyCranes = [];
   craneZ.forEach((cz, i) => {
     const g = new THREE.Group();
     g.position.set(0, HATCH_Y - 0.35, cz);
     add(g);
 
-    // bridge beam and its trolley
+    // the bridge beam is fixed; the trolley runs along it
     g.add(at(boxMesh(HALF_W * 2 + 0.44, 0.26, 0.44, M.legDark), 0, 0, 0));
-    g.add(at(boxMesh(1.15, 0.6, 0.8, M.legPlate), 0, 0.18, 0));
-    g.add(at(boxMesh(1.25, 0.14, 0.9, M.hazard), 0, 0.5, 0));
+
+    const trolley = new THREE.Group();
+    g.add(trolley);
+    trolley.add(at(boxMesh(1.15, 0.6, 0.8, M.legPlate), 0, 0.18, 0));
+    trolley.add(at(boxMesh(1.25, 0.14, 0.9, M.hazard), 0, 0.5, 0));
     const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.7, 10), M.steel);
     drum.rotation.z = Math.PI / 2;
     drum.position.set(0, 0.1, 0.55);
-    g.add(drum);
+    trolley.add(drum);
 
-    // cable, block and hook
-    const drop = 2.2 + i * 0.45;
-    g.add(rod(V(0, -0.15, 0), V(0, -drop, 0), 0.035, M.steel, 5));
-    g.add(at(boxMesh(0.34, 0.3, 0.34, M.chassis), 0, -drop - 0.18, 0));
+    // cable, block and hook hang off the trolley
+    const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1, 5), M.steel);
+    cable.position.y = -0.5;
+    trolley.add(cable);
+
+    const hoist = new THREE.Group();
+    trolley.add(hoist);
+    hoist.add(at(boxMesh(0.34, 0.3, 0.34, M.chassis), 0, -0.18, 0));
     const hook = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.05, 5, 10), M.steel);
-    hook.position.set(0, -drop - 0.48, 0);
+    hook.position.set(0, -0.48, 0);
     hook.rotation.y = Math.PI / 2;
-    g.add(hook);
+    hoist.add(hook);
 
     // one crane carries a crate, one a fuel drum, one runs empty
     if (i === 1) {
-      g.add(at(boxMesh(1.5, 1.3, 1.5, M.legPlate), 0, -drop - 1.2, 0));
-      g.add(at(boxMesh(1.55, 0.2, 1.55, M.hazard), 0, -drop - 0.7, 0));
+      hoist.add(at(boxMesh(1.5, 1.3, 1.5, M.legPlate), 0, -1.2, 0));
+      hoist.add(at(boxMesh(1.55, 0.2, 1.55, M.hazard), 0, -0.7, 0));
     } else if (i === 2) {
-      g.add(at(new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 1.5, 12), rust), 0, -drop - 1.05, 0));
-      g.add(at(new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.05, 5, 10), M.steel), 0, -drop - 0.5, 0));
+      hoist.add(at(new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 1.5, 12), rust), 0, -1.05, 0));
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.05, 5, 10), M.steel);
+      band.position.y = -0.5;
+      hoist.add(band);
     }
+
+    bellyCranes.push({
+      trolley, cable, hoist,
+      span: HALF_W - 0.9,
+      speed: 0.17 + i * 0.05,
+      phase: i * 2.2,
+      hoistMin: 1.5 + i * 0.2,
+      hoistMax: 3.1 + i * 0.3,
+      hoistSpeed: 0.3 + i * 0.07,
+      hoistPhase: i * 1.9,
+    });
   });
 
   /* ---------------- the scavenger layers ---------------- */
@@ -814,6 +835,7 @@ export function buildCrawler(M, T) {
     walkers: town.walkers,
     turrets: town.turrets,
     cranes: [...town.cranes, hullCraneRec],
+    bellyCranes,
     armament,
     mastPods,
     rotor: null,

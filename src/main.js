@@ -743,17 +743,57 @@ function updateHotspots() {
 }
 
 /* ------------------------------------------------------------------ */
+/* Cranes                                                              */
+/* ------------------------------------------------------------------ */
+// The deck derricks and the rear crane slew, luff and hoist. The three belly
+// cranes run their trolleys along the rails and hoist their loads.
+function animateCranes(t) {
+  for (const c of crawler.cranes) {
+    c.slew.rotation.y = c.base + Math.sin(t * c.speed + c.phase) * c.amp;
+    c.boom.rotation.x = c.boomBase + Math.sin(t * c.speed * 0.7 + c.phase) * c.boomAmp;
+    const k = (Math.sin(t * c.hoistSpeed + c.phase * 1.7) + 1) / 2;
+    const drop = THREE.MathUtils.lerp(c.hoistMin, c.hoistMax, k);
+    c.cable.scale.y = drop;
+    c.cable.position.y = -drop / 2;
+    c.block.position.y = -drop;
+  }
+
+  for (const c of crawler.bellyCranes) {
+    c.trolley.position.x = Math.sin(t * c.speed + c.phase) * c.span;
+    const k = (Math.sin(t * c.hoistSpeed + c.hoistPhase) + 1) / 2;
+    const drop = THREE.MathUtils.lerp(c.hoistMin, c.hoistMax, k);
+    c.cable.scale.y = drop;
+    c.cable.position.y = -drop / 2;
+    c.hoist.position.y = -drop;
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /* Frame loop                                                          */
 /* ------------------------------------------------------------------ */
 let screensDrawn = false;
 let booted = false;
+let lastShadow = 0;
+let lastDraw = 0;
 
 function frame(now) {
   const dt = Math.min((now - prev) / 1000, 0.05);
   prev = now;
 
-  // Static scene: the crew, guns and cranes stand where they were placed and
-  // nothing moves. The instrument screens are painted once so they aren't blank.
+  const moving = !isRoom(mode);
+
+  // the cranes read fine at about thirty frames a second, and the scene is
+  // heavy, so skip the odd frame instead of drawing every one
+  if (moving && !tween && now - lastDraw < 32) {
+    requestAnimationFrame(frame);
+    return;
+  }
+  lastDraw = now;
+
+  // The crew and guns stand where they were placed. The cranes work, so the
+  // loop keeps drawing while they move. The screens are painted once.
+  if (moving) animateCranes(now / 1000);
+
   if (!screensDrawn) {
     screensDrawn = true;
     T.screens[0].draw(0);
@@ -797,16 +837,23 @@ function frame(now) {
     }
   }
 
-  // shadows are static: draw them once, then stop re-rendering the depth map
+  // shadows are mostly static: draw them once, then refresh them now and then
+  // so the moving cranes do not leave their shadows behind
   if (!shadowsFrozen) {
     renderer.shadowMap.autoUpdate = false;
     shadowsFrozen = true;
+  }
+  // a shadow pass costs about three frames, so only do it while the camera is
+  // still, where the hitch cannot be seen
+  if (moving && !dragging && !tween && now - lastShadow > 1200) {
+    lastShadow = now;
+    renderer.shadowMap.needsUpdate = true;
   }
 
   warm = Math.max(0, warm - 1);
   // keep drawing while the lens is still easing to its new value, so a resize
   // while standing in a room does not freeze the fov half way
-  if (warm > 0 || tween || Math.abs(camera.fov - targetFov) > 0.05) {
+  if (warm > 0 || tween || moving || Math.abs(camera.fov - targetFov) > 0.05) {
     requestAnimationFrame(frame);
   } else {
     running = false;
