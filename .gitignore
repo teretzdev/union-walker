@@ -1,0 +1,8 @@
+node_modules
+dist
+.DS_Store
+*.local
+
+# Local reference scans and browser check screenshots, not part of the app.
+reference/
+shots/

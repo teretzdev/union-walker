@@ -1,0 +1,74 @@
+// A live world in a canvas. One component hosts every scene — the battlefield,
+// the Mech Bay, the title crossing — and keeps the game loop out of React.
+import { useEffect, useRef } from 'react';
+import { createBattlefield, type BattleUnitView } from '../world/battle';
+import { createBay } from '../world/bay';
+import { createTitle } from '../world/title';
+import type { WalkerVariant } from '../three/walkerModel';
+
+export type WorldMode = 'battle' | 'bay' | 'title';
+
+interface Props {
+  mode: WorldMode;
+  className?: string;
+  /** Battle only. */
+  units?: BattleUnitView[];
+  playerId?: string;
+  target?: string | null;
+  onPick?: (id: string | null) => void;
+  shot?: { n: number; from: string; to: string } | null;
+  /** Bay only. */
+  variant?: WalkerVariant;
+  damaged?: boolean;
+}
+
+export function World({ mode, className = '', units, playerId, target, onPick, shot, variant, damaged }: Props) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const api = useRef<{ sync?: (u: BattleUnitView[]) => void; setTarget?: (id: string | null) => void; fire?: (a: string, b: string) => void; resize?: () => void; dispose?: () => void } | null>(null);
+  const pickRef = useRef(onPick);
+  pickRef.current = onPick;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    let handle: typeof api.current = null;
+    try {
+      if (mode === 'battle') {
+        handle = createBattlefield(canvas, units ?? [], playerId ?? '', (id) => pickRef.current?.(id));
+      } else if (mode === 'bay') {
+        handle = createBay(canvas, { variant, damaged });
+      } else {
+        handle = createTitle(canvas);
+      }
+    } catch {
+      // no WebGL: the HUD still carries the whole fight
+      return;
+    }
+    api.current = handle;
+
+    const ro = new ResizeObserver(() => handle?.resize?.());
+    ro.observe(canvas);
+    return () => {
+      ro.disconnect();
+      handle?.dispose?.();
+      api.current = null;
+    };
+    // the scene is built once per screen; state is pushed in below
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode]);
+
+  useEffect(() => {
+    api.current?.sync?.(units ?? []);
+  }, [units]);
+
+  useEffect(() => {
+    api.current?.setTarget?.(target ?? null);
+  }, [target]);
+
+  useEffect(() => {
+    if (shot) api.current?.fire?.(shot.from, shot.to);
+  }, [shot]);
+
+  return <canvas ref={canvasRef} className={`world ${className}`.trim()} aria-hidden="true" />;
+}

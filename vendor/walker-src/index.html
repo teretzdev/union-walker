@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Union Crawler #77 “Kettle” — Salvage Union</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --accent: #e07a2c;
+    --ink: #e7e3d8;
+    --muted: #8d968f;
+    --panel: rgba(10, 12, 13, 0.82);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: #08090a; color: var(--ink);
+    font-family: "Barlow Condensed", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  #scene { position: fixed; inset: 0; }
+  #scene canvas { display: block; }
+
+  .vignette {
+    position: fixed; inset: 0; pointer-events: none; z-index: 2;
+    background:
+      radial-gradient(120% 95% at 50% 42%, transparent 38%, rgba(0,0,0,0.62) 100%),
+      linear-gradient(180deg, rgba(0,0,0,0.35) 0%, transparent 18%, transparent 82%, rgba(0,0,0,0.45) 100%);
+  }
+
+  /* Shown while the scene is being built (it takes a few seconds), so the
+     first thing you see is a notice rather than an empty grey page. */
+  #booting {
+    position: fixed; inset: 0; z-index: 9;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 12px; background: #08090a;
+    transition: opacity 0.4s ease;
+  }
+  #booting.done { opacity: 0; pointer-events: none; }
+  #booting .mark {
+    font-size: 26px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink);
+  }
+  #booting .note {
+    font-family: "IBM Plex Mono", monospace; font-size: 10.5px;
+    letter-spacing: 0.28em; text-transform: uppercase; color: var(--accent);
+  }
+
+  .hud { position: fixed; left: 34px; top: 28px; z-index: 4; pointer-events: none; }
+  .kicker {
+    font-family: "IBM Plex Mono", monospace; font-size: 10.5px;
+    letter-spacing: 0.3em; color: var(--accent); text-transform: uppercase;
+  }
+  .hud h1 {
+    font-size: clamp(34px, 4.6vw, 58px); line-height: 0.9; margin: 8px 0 4px;
+    letter-spacing: 0.04em; font-weight: 600; text-transform: uppercase;
+  }
+  .hud h1 span { color: var(--muted); font-weight: 400; }
+  .sub {
+    font-family: "IBM Plex Mono", monospace; font-size: 11px;
+    letter-spacing: 0.12em; color: var(--muted); text-transform: uppercase;
+  }
+  .spec {
+    margin-top: 14px; display: flex; gap: 18px;
+    font-family: "IBM Plex Mono", monospace; font-size: 10px;
+    letter-spacing: 0.14em; color: #6f7973; text-transform: uppercase;
+  }
+  .spec b { display: block; color: #b6bdb7; font-weight: 500; font-size: 13px; letter-spacing: 0.06em; margin-top: 3px; }
+
+  .modes {
+    position: fixed; left: 50%; bottom: 32px; transform: translateX(-50%);
+    display: flex; gap: 4px; padding: 5px; z-index: 5;
+    background: var(--panel); border: 1px solid rgba(255,255,255,0.08);
+    backdrop-filter: blur(14px); border-radius: 3px;
+  }
+  .modes button {
+    font-family: "Barlow Condensed", sans-serif; font-size: 14px;
+    letter-spacing: 0.16em; text-transform: uppercase;
+    color: var(--muted); background: transparent; border: 0;
+    padding: 10px 20px; border-radius: 2px; cursor: pointer;
+    transition: color .18s, background .18s;
+  }
+  .modes button:hover { color: var(--ink); background: rgba(255,255,255,0.05); }
+  .modes button.active { color: #14171a; background: var(--accent); }
+  .modes button:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+
+  .hint {
+    position: fixed; left: 34px; bottom: 34px; z-index: 4;
+    font-family: "IBM Plex Mono", monospace; font-size: 10px;
+    letter-spacing: 0.16em; color: #6b746e; text-transform: uppercase;
+    max-width: 34ch; line-height: 1.7;
+  }
+
+  #hotspots { position: fixed; inset: 0; z-index: 3; pointer-events: none; }
+  /* A marker is a zero-size anchor sitting on the projected bay: the dot is
+     pinned to it, the tag is placed beside it by the layout pass, and a leader
+     line joins them so a tag that had to be nudged aside still reads as its
+     own. Nothing here is centred on the anchor, so tags can be moved freely. */
+  .hotspot {
+    position: fixed; left: 0; top: 0; width: 0; height: 0; min-width: 0; min-height: 0;
+    padding: 0; margin: 0; display: block; overflow: visible;
+    background: transparent; border: 0; cursor: pointer;
+    opacity: 0; pointer-events: none; transition: opacity .22s;
+  }
+  .hotspot.on { opacity: 1; pointer-events: auto; }
+  .hotspot .dot {
+    position: absolute; left: 0; top: 0; transform: translate(-50%, -50%);
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 3px rgba(224,122,44,0.14), 0 0 12px rgba(224,122,44,0.6);
+  }
+  .hotspot .lead {
+    position: absolute; left: 0; top: 0; height: 1px; width: 0;
+    transform-origin: 0 50%; pointer-events: none;
+    background: linear-gradient(90deg, rgba(224,122,44,0.6), rgba(224,122,44,0.2));
+  }
+  .hotspot .tag {
+    position: absolute; left: 0; top: 0; transform: translate(-50%, -50%);
+    font-family: "IBM Plex Mono", monospace; font-size: 9.5px;
+    letter-spacing: 0.14em; text-transform: uppercase; color: #f0ece2;
+    background: rgba(8,10,11,0.8); border: 1px solid rgba(224,122,44,0.32);
+    padding: 4px 7px; white-space: nowrap;
+    opacity: 0.6; transition: opacity .18s;
+  }
+  .hotspot:hover .tag, .hotspot:focus-visible .tag { opacity: 1; }
+  .hotspot:focus-visible { outline: none; }
+  .hotspot:focus-visible .tag { outline: 1px solid var(--accent); outline-offset: 2px; }
+
+  #card {
+    position: fixed; right: 30px; top: 50%; z-index: 6; width: 316px;
+    transform: translate(26px, -50%); opacity: 0; pointer-events: none;
+    background: rgba(10,12,13,0.92); backdrop-filter: blur(14px);
+    border: 1px solid rgba(224,122,44,0.24); border-left: 2px solid var(--accent);
+    padding: 22px 24px 24px; transition: opacity .28s, transform .28s;
+  }
+  #card.open { opacity: 1; transform: translate(0, -50%); pointer-events: auto; }
+  #card .card-kicker {
+    font-family: "IBM Plex Mono", monospace; font-size: 9.5px;
+    letter-spacing: 0.26em; color: var(--accent); text-transform: uppercase;
+  }
+  #card h2 {
+    font-size: 27px; line-height: 1; margin: 8px 0 12px;
+    letter-spacing: 0.03em; text-transform: uppercase; font-weight: 600;
+  }
+  #card p { margin: 0; font-size: 15px; line-height: 1.55; color: #b3bab4; font-family: "Barlow Condensed", sans-serif; letter-spacing: 0.01em; }
+  #card-close {
+    position: absolute; right: 10px; top: 8px; width: 26px; height: 26px;
+    background: transparent; border: 0; color: #6f7973; font-size: 20px;
+    line-height: 1; cursor: pointer;
+  }
+  #card-close:hover { color: var(--ink); }
+
+  @media (max-width: 720px) {
+    .hud { left: 20px; top: 20px; }
+    .spec { display: none; }
+    .hint { left: 20px; bottom: 96px; max-width: 26ch; }
+    .modes { bottom: 20px; max-width: calc(100vw - 24px); flex-wrap: wrap; justify-content: center; }
+    .modes button { padding: 9px 14px; font-size: 13px; letter-spacing: 0.12em; }
+    #card {
+      right: 12px; left: 12px; width: auto; top: auto; bottom: 84px;
+      transform: translateY(16px);
+    }
+    #card.open { transform: none; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/three.module.js",
+    "three/addons/controls/OrbitControls.js": "./vendor/three/OrbitControls.js"
+  }
+}
+</script>
+</head>
+<body>
+  <div id="scene"></div>
+  <div class="vignette"></div>
+
+  <div id="booting" role="status">
+    <div class="mark">Crawler 77</div>
+    <div class="note">Assembling the walking settlement</div>
+  </div>
+
+  <header class="hud">
+    <div class="kicker">Salvage Union // Union Crawler</div>
+    <h1>Crawler 77 <span>“Kettle”</span></h1>
+    <div class="sub">Walking settlement · exterior, bridge, cantina &amp; mech bay</div>
+    <div class="spec">
+      <div>Class<b>Union Crawler</b></div>
+      <div>Height<b>220 m</b></div>
+      <div>Length<b>190 m</b></div>
+      <div>Crew<b>240</b></div>
+      <div>Houses<b>38</b></div>
+      <div>Bays<b>9</b></div>
+    </div>
+  </header>
+
+  <div class="modes" role="group" aria-label="View mode">
+    <button data-mode="exterior" class="active">Exterior</button>
+    <button data-mode="interior">Bridge</button>
+    <button data-mode="cantina">Cantina</button>
+    <button data-mode="mechbay">Mech Bay</button>
+    <button data-mode="cutaway">Cutaway</button>
+  </div>
+
+  <div class="hint" id="hint">Drag to orbit · scroll to zoom · click a marker</div>
+
+  <div id="hotspots"></div>
+
+  <aside id="card" aria-live="polite">
+    <button id="card-close" aria-label="Close">×</button>
+    <div class="card-kicker" id="card-kicker">Exterior</div>
+    <h2 id="card-title"></h2>
+    <p id="card-body"></p>
+  </aside>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
