@@ -329,6 +329,11 @@ export function buildCrawler(M, T) {
     sign.position.set(7.06 * side, 16.15, z);
     sign.rotation.y = (side * Math.PI) / 2;
     add(sign);
+
+    // work lamp over the door, and a lit kerb at the foot of the opening
+    add(at(boxMesh(0.34, 0.16, 3.9, M.chassis), 7.02 * side, 17.24, z));
+    add(at(boxMesh(0.22, 0.09, 3.6, lamp), 7.06 * side, 17.16, z));
+    add(at(boxMesh(0.16, 0.1, 4.2, lamp), 6.6 * side, 13.92, z));
   }
 
   for (const s of [1, -1]) {
@@ -611,6 +616,14 @@ export function buildCrawler(M, T) {
     add(at(boxMesh((HALF_W + RIM) * 2, 0.14, 0.2, M.hazard), 0, HATCH_Y - 0.2, HATCH_Z + dz * (HALF_D + RIM + 0.16)));
   }
 
+  // lamps under the rim, so the hold and the open doors are lit
+  for (const s of [1, -1]) {
+    add(at(boxMesh(0.12, 0.1, HALF_D * 2 - 0.4, lamp), s * (HALF_W - 0.2), HATCH_Y - 0.05, HATCH_Z));
+  }
+  for (const dz of [-1, 1]) {
+    add(at(boxMesh(HALF_W * 2 - 0.4, 0.1, 0.12, lamp), 0, HATCH_Y - 0.05, HATCH_Z + dz * (HALF_D - 0.2)));
+  }
+
   // the hold under the hatch: a lit deck and a glow along the rim, so the
   // opening reads as a working space and not as a black hole
   add(at(boxMesh(HALF_W * 2 - 0.2, 1.1, HALF_D * 2 - 0.2, warm), 0, HATCH_Y + 0.3, HATCH_Z));
@@ -635,6 +648,8 @@ export function buildCrawler(M, T) {
       hinge.add(at(boxMesh(HALF_W - 0.4, 0.14, 0.3, M.chassis), (-s * (HALF_W - 0.04)) / 2, 0.18, dz));
     }
     hinge.add(at(boxMesh(0.22, 0.12, HALF_D * 2 - 0.3, M.hazard), -s * (HALF_W - 0.06), 0.16, 0));
+    // lamp bar on the inner face of the door
+    hinge.add(at(boxMesh(0.14, 0.06, HALF_D * 2 - 0.8, lamp), (-s * (HALF_W - 0.04)) / 2, -0.16, 0));
 
     const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, HALF_D * 2, 10), M.steel);
     pin.rotation.x = Math.PI / 2;
