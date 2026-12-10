@@ -813,9 +813,9 @@ export function createMaterials(T) {
     map: T.leg,
     bumpMap: T.leg,
     bumpScale: 0.015,
-    color: 0x5f5647,
-    roughness: 0.97,
-    metalness: 0.1,
+    color: 0x4c463a,
+    roughness: 0.94,
+    metalness: 0.22,
   });
 
   const steel = new THREE.MeshStandardMaterial({
