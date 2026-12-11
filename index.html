@@ -155,9 +155,16 @@
   @media (max-width: 720px) {
     .hud { left: 20px; top: 20px; }
     .spec { display: none; }
-    .hint { left: 20px; bottom: 96px; max-width: 26ch; }
-    .modes { bottom: 20px; max-width: calc(100vw - 24px); flex-wrap: wrap; justify-content: center; }
-    .modes button { padding: 9px 14px; font-size: 13px; letter-spacing: 0.12em; }
+    .hint { left: 20px; right: 20px; bottom: 72px; max-width: none; }
+    /* one row on a phone: wrapped, the bar climbed over the hint and the card */
+    .modes {
+      left: 10px; right: 10px; bottom: 14px; transform: none;
+      flex-wrap: nowrap; gap: 2px; padding: 4px; justify-content: center;
+    }
+    .modes button {
+      flex: 1 1 0; min-width: 0; padding: 9px 4px;
+      font-size: 11px; letter-spacing: 0.03em; white-space: nowrap;
+    }
     #card {
       right: 12px; left: 12px; width: auto; top: auto; bottom: 84px;
       transform: translateY(16px);

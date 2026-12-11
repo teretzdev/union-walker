@@ -294,6 +294,13 @@ function requestRender(n = 2) {
   }
 }
 
+// A phone gets less of the camera, not more: the slow turn fights the thumb
+// while you read, and a tap on a marker is easy to turn into a nudge. So on a
+// touch-first screen the view stays where you leave it, a tap may drift a
+// little further, and the hint speaks of taps and pinches.
+const touchFirst = window.matchMedia('(pointer: coarse)').matches;
+const TAP_SLOP = touchFirst ? 14 : 6;
+
 const orbit = new OrbitControls(camera, renderer.domElement);
 orbit.target.copy(HOME_TARGET);
 orbit.enableDamping = true;
@@ -302,7 +309,7 @@ orbit.minDistance = 60;
 orbit.maxDistance = 1500;
 orbit.maxPolarAngle = Math.PI * 0.495;
 orbit.enablePan = false;
-orbit.autoRotate = true; // a slow turn, so the crawler shows itself
+orbit.autoRotate = !touchFirst; // a slow turn, so the crawler shows itself
 orbit.autoRotateSpeed = 0.14;
 orbit.addEventListener('change', () => requestRender(2));
 orbit.update();
@@ -314,7 +321,7 @@ function holdAutoRotate() {
   orbit.autoRotate = false;
   clearTimeout(orbitHold);
   orbitHold = setTimeout(() => {
-    if (!isRoom(mode)) orbit.autoRotate = true;
+    if (!touchFirst && !isRoom(mode)) orbit.autoRotate = true;
   }, 4000);
 }
 orbit.addEventListener('start', holdAutoRotate);
@@ -517,16 +524,19 @@ modeButtons.forEach((b) => b.addEventListener('click', () => setMode(b.dataset.m
 
 function updateUI() {
   modeButtons.forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+  // no keyboard on a phone, so the key hint is dropped there
   hint.textContent =
     mode === 'interior'
-      ? 'Drag to look around the command bay · press 3 for the cantina'
+      ? `Drag to look around the command bay${touchFirst ? '' : ' · press 3 for the cantina'}`
       : mode === 'cantina'
-        ? 'Drag to look around the cantina · press 4 for the mech bay'
+        ? `Drag to look around the cantina${touchFirst ? '' : ' · press 4 for the mech bay'}`
         : mode === 'mechbay'
-          ? 'Drag to look around the mech bay · press 2 for the bridge'
+          ? `Drag to look around the mech bay${touchFirst ? '' : ' · press 2 for the bridge'}`
           : mode === 'cutaway'
-            ? 'Hull ghosted · drag to orbit · press 2, 3 or 4 to step inside'
-            : 'Drag to orbit · scroll to zoom · click a marker or the bay switch';
+            ? `Hull ghosted · drag to orbit${touchFirst ? '' : ' · press 2, 3 or 4 to step inside'}`
+            : touchFirst
+              ? 'Drag to orbit · pinch to zoom · tap a marker'
+              : 'Drag to orbit · scroll to zoom · click a marker or the bay switch';
 }
 
 function setMode(next) {
@@ -545,7 +555,7 @@ function setMode(next) {
     setFaded(next === 'cutaway');
   }
 
-  orbit.autoRotate = !isRoom(next);
+  orbit.autoRotate = !isRoom(next) && !touchFirst;
   mode = next;
   card.classList.remove('open');
   updateUI();
@@ -609,7 +619,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   if (!pressAt) return;
   const moved = Math.hypot(e.clientX - pressAt.x, e.clientY - pressAt.y);
   pressAt = null;
-  if (moved > 6 || isRoom(mode) || tween) return;
+  if (moved > TAP_SLOP || isRoom(mode) || tween) return;
 
   pick.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
   raycaster.setFromCamera(pick, camera);
