@@ -117,8 +117,25 @@ export function createCrawlerRun(canvas: HTMLCanvasElement, quality: Quality = D
     x.fillStyle = '#e8b06a';
     x.fillRect(4, 5, 40, 6);
   });
+  const leg = paint(128, 128, (x) => {
+    x.fillStyle = '#d3cebf';
+    x.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 160; i++) {
+      x.globalAlpha = 0.04;
+      x.fillStyle = Math.random() < 0.5 ? '#ffffff' : '#5e635b';
+      x.beginPath(); x.arc(Math.random() * 128, Math.random() * 128, 8 + Math.random() * 30, 0, Math.PI * 2); x.fill();
+    }
+    x.globalAlpha = 1;
+    x.strokeStyle = 'rgba(32,36,34,0.34)';
+    x.lineWidth = 2;
+    x.beginPath(); x.moveTo(64, 0); x.lineTo(64, 128); x.moveTo(0, 64); x.lineTo(128, 64); x.stroke();
+    x.fillStyle = 'rgba(28,32,30,0.35)';
+    for (let i = 8; i < 128; i += 16) for (let j = 8; j < 128; j += 16) {
+      x.beginPath(); x.arc(i + 6, j + 6, 1.5, 0, Math.PI * 2); x.fill();
+    }
+  });
   const signs = new Proxy({}, { get: () => sign });
-  const textures = { panel, wall: panel, roof: panel, ground, signs, decal: null };
+  const textures = { panel, wall: panel, roof: panel, ground, leg, signs, decal: null };
   const mat = (color: number, roughness = 0.7, metalness = 0.3) =>
     new THREE.MeshStandardMaterial({ color, roughness, metalness });
   const materials = {
@@ -126,6 +143,10 @@ export function createCrawlerRun(canvas: HTMLCanvasElement, quality: Quality = D
     livery: mat(0xd2601c, 0.55, 0.35),
     accent: mat(0xd2601c, 0.55, 0.35),
     chassis: mat(0x3b4042, 0.65, 0.5),
+    // running gear wears a heavier, dirtier paint than the hull
+    legPlate: new THREE.MeshStandardMaterial({ map: leg, bumpMap: leg, bumpScale: 0.02, color: 0x59625f, roughness: 0.82, metalness: 0.42 }),
+    legDark: new THREE.MeshStandardMaterial({ map: leg, color: 0x24292a, roughness: 0.9, metalness: 0.45 }),
+    legDust: new THREE.MeshStandardMaterial({ map: leg, bumpMap: leg, bumpScale: 0.015, color: 0x4c463a, roughness: 0.94, metalness: 0.22 }),
     steel: mat(0xa9aeb1, 0.4, 1),
     rubber: mat(0x17191a, 0.95, 0.05),
     hazard: mat(0xd8a12a, 0.6, 0.4),

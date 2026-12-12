@@ -74,161 +74,212 @@ export function buildCrawler(M, T) {
     add(m);
   };
 
+  const legs = [];
+
   function leg(sx, sz) {
+    const first = machine.children.length; // the parts this leg adds
     const fz = sz; // the front pair splays forward, the rear pair backward
-    const hip = V(9.6 * sx, 13.45, 9.5 * sz);
-    const knee = V(10.3 * sx, 8.1, 8.9 * sz);
-    const ankle = V(9.95 * sx, 2.7, 10.5 * sz);
-    const footZ = 10.9 * sz;
+    // Moveen-style running gear: a two-knee leg that swings out of the hull,
+    // bends at a high knee, then angles back in to a small splayed foot. The
+    // sections are thin box links on pinned hubs, so the leg reads as a frame
+    // with joints, not as a column of armour.
+    const hip = V(8.4 * sx, 13.4, 9.0 * sz);
+    const knee = V(12.0 * sx, 10.6, 8.4 * sz);
+    const shin = V(12.6 * sx, 6.2, 9.8 * sz);
+    const ankle = V(11.6 * sx, 2.6, 11.0 * sz);
+    const footZ = 11.2 * sz;
 
-    /* hip: drum actuator under a bolted mounting plate */
-    add(at(boxMesh(2.1, 0.9, 2.7, M.chassis), hip.x, 13.4, hip.z));
-    add(at(boxMesh(1.6, 0.5, 2.2, patch), hip.x + 0.1 * sx, 13.9, hip.z));
-
-    const hipDrum = new THREE.Mesh(new THREE.CylinderGeometry(1.12, 1.12, 2.2, 20), M.chassis);
-    hipDrum.rotation.z = Math.PI / 2;
-    hipDrum.position.copy(hip);
-    hipDrum.castShadow = true;
-    add(hipDrum);
-    for (const dx of [-0.76, 0.76]) {
-      const ring = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.18, 0.14, 20), M.steel);
-      ring.rotation.z = Math.PI / 2;
-      ring.position.set(hip.x + dx * sx, hip.y, hip.z);
-      add(ring);
-    }
-    const bearing = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 0.28, 16), M.livery);
-    bearing.rotation.z = Math.PI / 2;
-    bearing.position.set(hip.x + 1.14 * sx, hip.y, hip.z);
-    add(bearing);
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      rivet(hip.x + 1.18 * sx, hip.y + Math.sin(a) * 0.9, hip.z + Math.cos(a) * 0.9, V(sx, 0, 0));
+    /* hip: a yoke out of the hull on a pinned bearing hub */
+    add(at(boxMesh(3.8, 1.0, 2.3, M.legPlate), 7.4 * sx, 13.35, 9.0 * sz));
+    add(at(boxMesh(3.0, 0.36, 1.9, patch), 7.4 * sx, 13.9, 9.0 * sz));
+    for (let i = 0; i < 3; i++) {
+      rivet(5.9 * sx, 14.02, 8.2 * sz + i * 0.8, V(0, 1, 0));
+      rivet(9.0 * sx, 14.02, 8.2 * sz + i * 0.8, V(0, 1, 0));
     }
 
-    // hydraulic hoses looping out of the hull into the actuator
+    const hipHub = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 0.92, 1.9, 18), M.legDark);
+    hipHub.rotation.z = Math.PI / 2;
+    hipHub.position.copy(hip);
+    hipHub.castShadow = true;
+    add(hipHub);
+
+    const hipBand = new THREE.Mesh(new THREE.CylinderGeometry(0.96, 0.96, 0.4, 18), M.livery);
+    hipBand.rotation.z = Math.PI / 2;
+    hipBand.position.set(hip.x - 0.38 * sx, hip.y, hip.z);
+    add(hipBand);
+
+    for (const s of [-1, 1]) {
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.24, 14), M.legDark);
+      cap.rotation.z = Math.PI / 2;
+      cap.position.set(hip.x + s * 1.0 * sx, hip.y, hip.z);
+      add(cap);
+      const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.3, 10), M.steel);
+      bolt.rotation.z = Math.PI / 2;
+      bolt.position.set(hip.x + s * 1.1 * sx, hip.y, hip.z);
+      add(bolt);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        rivet(hip.x + s * 1.14 * sx, hip.y + Math.sin(a) * 0.28, hip.z + Math.cos(a) * 0.28, V(sx, 0, 0));
+      }
+    }
+
+    // hoses from the hull into the hip actuator
     add(tube([
-      V(hip.x - 0.5 * sx, 13.85, hip.z - 0.8 * sz),
-      V(hip.x - 0.2 * sx, 13.0, hip.z - 1.5 * sz),
-      V(hip.x + 0.2 * sx, 12.15, hip.z - 1.05 * sz),
-    ], 0.085, M.rubber));
+      V(7.2 * sx, 13.85, 8.2 * sz),
+      V(7.9 * sx, 13.2, 7.8 * sz),
+      V(8.3 * sx, 12.6, 8.3 * sz),
+    ], 0.07, M.rubber));
+
+    /* thigh: one box link, cheek plates, a livery stripe and a ram over it */
+    add(strut(hip, knee, 1.0, 1.3, M.legPlate));
+    for (const dz of [-0.72, 0.72]) {
+      add(strut(hip.clone().lerp(knee, 0.08).add(V(0, 0, dz * sz)), hip.clone().lerp(knee, 0.92).add(V(0, 0, dz * sz)), 1.18, 0.18, M.legDark));
+      add(strut(hip.clone().lerp(knee, 0.2).add(V(0, 0, dz * 1.02 * sz)), hip.clone().lerp(knee, 0.34).add(V(0, 0, dz * 1.02 * sz)), 1.2, 0.1, M.steel));
+    }
+    add(strut(hip.clone().lerp(knee, 0.16), hip.clone().lerp(knee, 0.26), 1.1, 1.42, M.livery));
+
+    const ramA = hip.clone().add(V(0, 0.72, 0.5 * sz));
+    const ramB = knee.clone().add(V(0, 0.8, 0.5 * sz));
+    add(rod(ramA, ramB, 0.15, M.steel, 10));
+    add(rod(ramA, ramA.clone().lerp(ramB, 0.42), 0.26, rust, 10));
+
+    for (const t of [0.42, 0.62, 0.82]) {
+      const p = hip.clone().lerp(knee, t);
+      for (const dz of [-0.76, 0.76]) rivet(p.x, p.y, p.z + dz * sz, V(0, 0, 1));
+    }
+
+    /* knee: the high joint, pinned through a guard block */
+    add(at(boxMesh(1.2, 1.35, 1.5, M.legDark), knee.x, knee.y, knee.z));
+    const kneePin = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.64, 2.0, 16), M.steel);
+    kneePin.rotation.z = Math.PI / 2;
+    kneePin.position.copy(knee);
+    kneePin.castShadow = true;
+    add(kneePin);
+    for (const s of [-1, 1]) {
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.2, 12), M.livery);
+      cap.rotation.z = Math.PI / 2;
+      cap.position.set(knee.x + s * 1.02 * sx, knee.y, knee.z);
+      add(cap);
+    }
+    add(strut(knee.clone().add(V(0, 0.5, 0.8 * sz)), knee.clone().add(V(0, -0.55, 1.0 * sz)), 1.05, 0.24, M.legPlate));
+    add(rod(knee.clone().add(V(0, -0.3, -0.85 * sz)), shin.clone().add(V(0, 0.4, -0.7 * sz)), 0.13, M.steel, 8));
+
+    /* shin: two linked sections with a mid hinge, pistons outside */
+    add(strut(knee, shin, 0.85, 1.1, M.legPlate));
+    add(strut(knee.clone().lerp(shin, 0.04), knee.clone().lerp(shin, 0.16), 0.95, 1.2, M.legDark));
+    for (const dz of [-0.68, 0.68]) {
+      const pA = knee.clone().add(V(0.35 * sx, -0.35, dz * sz));
+      const pB = shin.clone().add(V(0.3 * sx, 0.35, dz * sz));
+      add(rod(pA, pB, 0.12, M.steel, 8));
+      add(rod(pA, pA.clone().lerp(pB, 0.32), 0.19, rust, 8));
+    }
+    add(strut(shin.clone().lerp(knee, 0.09), shin.clone().lerp(knee, 0.02), 0.95, 1.2, M.hazard));
+
+    const midPin = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 1.55, 14), M.legDark);
+    midPin.rotation.z = Math.PI / 2;
+    midPin.position.copy(shin);
+    midPin.castShadow = true;
+    add(midPin);
+    const midBolt = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 1.7, 10), M.steel);
+    midBolt.rotation.z = Math.PI / 2;
+    midBolt.position.copy(shin);
+    add(midBolt);
+    add(at(boxMesh(1.0, 1.0, 1.2, M.legDark), shin.x, shin.y, shin.z));
+
+    /* lower shin: a slimmer link into the ankle, with a dusty collar */
+    add(strut(shin, ankle, 0.7, 0.9, M.legPlate));
+    add(strut(shin.clone().lerp(ankle, 0.7), ankle.clone().lerp(shin, 0.04), 0.8, 1.0, M.legDust));
     add(tube([
-      V(hip.x + 0.6 * sx, 13.75, hip.z + 0.7 * sz),
-      V(hip.x + 1.0 * sx, 12.9, hip.z + 1.1 * sz),
-      V(hip.x + 0.7 * sx, 12.3, hip.z + 0.55 * sz),
+      knee.clone().add(V(-0.5 * sx, -0.2, -0.35 * sz)),
+      shin.clone().add(V(-0.55 * sx, 0, -0.45 * sz)),
+      ankle.clone().add(V(-0.4 * sx, 0.35, -0.35 * sz)),
     ], 0.06, M.rubber));
 
-    /* thigh: two girders, a riveted shin plate and a ram behind */
-    for (const dz of [-0.55, 0.55]) {
-      add(strut(hip.clone().add(V(0.1 * sx, -0.55, dz)), knee.clone().add(V(0, 0.45, dz)), 0.52, 0.78, M.chassis));
-    }
-    add(strut(hip.clone().add(V(0.1 * sx, -0.62, 0)), knee.clone().add(V(0, 0.5, 0)), 0.95, 1.5, M.hull));
-    add(strut(hip.clone().add(V(0.6 * sx, -0.5, 0)), knee.clone().add(V(0.56 * sx, 0.6, 0)), 0.34, 1.65, patch));
-    // straps holding the guard plate onto the thigh
-    for (const t of [0.24, 0.52, 0.8]) {
-      add(strut(hip.clone().lerp(knee, t).add(V(-0.35 * sx, 0, 0)), hip.clone().lerp(knee, t).add(V(0.62 * sx, 0, 0)), 0.16, 1.72, M.chassis));
-    }
-    for (let i = 0; i < 5; i++) {
-      const p = hip.clone().lerp(knee, 0.16 + i * 0.17).add(V(1.0 * sx, 0, 0));
-      rivet(p.x, p.y, p.z + 0.92, V(sx, 0, 0));
-      rivet(p.x, p.y, p.z - 0.92, V(sx, 0, 0));
-    }
-    add(rod(hip.clone().add(V(-0.25 * sx, -0.85, -0.95 * sz)), knee.clone().add(V(-0.2 * sx, 0.65, -0.9 * sz)), 0.15, M.steel, 10));
-    add(rod(hip.clone().add(V(-0.25 * sx, -0.85, -0.95 * sz)), hip.clone().lerp(knee, 0.42), 0.27, rust, 10));
-
-    /* knee: pin through a knuckle, cap plate and guard */
-    add(at(boxMesh(1.5, 1.7, 1.8, M.chassis), knee.x, knee.y, knee.z));
-    const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 2.1, 18), M.steel);
-    pin.rotation.z = Math.PI / 2;
-    pin.position.copy(knee);
-    pin.castShadow = true;
-    add(pin);
-    const kneeCap = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.34, 14), M.livery);
-    kneeCap.rotation.z = Math.PI / 2;
-    kneeCap.position.set(knee.x + 1.02 * sx, knee.y, knee.z);
-    add(kneeCap);
-    add(at(boxMesh(0.3, 1.7, 2.2, patch), knee.x + 1.15 * sx, knee.y + 0.05, knee.z));
-    for (const dz of [-0.78, 0.78]) {
-      for (const dy of [-0.55, 0.55]) rivet(knee.x + 1.32 * sx, knee.y + dy, knee.z + dz, V(sx, 0, 0));
-    }
-    add(strut(knee.clone().add(V(0, 0.8, 0.8 * sz)), knee.clone().add(V(0, -0.55, 1.15 * sz)), 1.5, 0.3, patch));
-    add(tube([
-      knee.clone().add(V(0.3 * sx, 0.75, 0.3 * sz)),
-      knee.clone().add(V(0.75 * sx, 0.35, 0.9 * sz)),
-      knee.clone().add(V(0.45 * sx, -0.55, 0.75 * sz)),
-    ], 0.06, M.rubber));
-
-    /* shin: twin pistons, central spine, livery band */
-    for (const dz of [-0.5, 0.5]) {
-      add(rod(knee.clone().add(V(0, -0.4, dz)), ankle.clone().add(V(0, 0.4, dz)), 0.36, M.steel, 12));
-    }
-    add(strut(knee.clone().add(V(0, -0.2, 0)), ankle.clone().add(V(0, 0.3, 0)), 1.0, 1.35, M.chassis));
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.72, 12), M.livery);
-    band.position.copy(knee.clone().lerp(ankle, 0.76));
-    band.quaternion.setFromUnitVectors(V(0, 1, 0), ankle.clone().sub(knee).normalize());
-    add(band);
-    add(rod(knee.clone().add(V(0, -0.55, -1.15)), ankle.clone().add(V(0, 0.6, -1.05)), 0.14, M.steel, 10));
-
-    /* ankle: pin, collar and shock absorbers down to the foot */
-    const anklePin = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 1.7, 16), M.steel);
+    /* ankle: a small hinge, then a compact splayed foot */
+    add(at(boxMesh(0.95, 0.95, 1.05, M.legDark), ankle.x, ankle.y, ankle.z));
+    const anklePin = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 1.35, 14), M.legDark);
     anklePin.rotation.z = Math.PI / 2;
     anklePin.position.copy(ankle);
-    anklePin.castShadow = true;
     add(anklePin);
-    // ankle boot: a solid block tying the pin down into the foot pad
-    add(at(boxMesh(1.8, 1.95, 2.0, M.chassis), ankle.x, 1.2, ankle.z));
-    add(at(boxMesh(1.5, 0.3, 1.7, M.steel), ankle.x, 2.18, ankle.z));
-    for (const dz of [-0.72, 0.72]) {
-      add(rod(ankle.clone().add(V(0, -0.15, dz)), V(ankle.x, 1.05, footZ + dz * 0.5), 0.15, M.steel, 8));
-      add(rod(ankle.clone().add(V(0, -0.1, dz)), ankle.clone().add(V(0, -1.0, dz * 0.72)), 0.26, rust, 8));
-    }
+    const ankleBolt = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 1.5, 10), M.steel);
+    ankleBolt.rotation.z = Math.PI / 2;
+    ankleBolt.position.copy(ankle);
+    add(ankleBolt);
+    add(at(boxMesh(1.0, 0.9, 1.1, M.legPlate), ankle.x, 1.7, ankle.z));
 
-    /* foot: wide splayed pad, three toes, heel spur, cleats */
-    add(at(boxMesh(3.9, 0.95, 5.0, M.chassis), ankle.x, 1.1, footZ));
-    add(at(boxMesh(3.6, 0.34, 4.7, M.rubber), ankle.x, 0.52, footZ));
-    // heel block and the knuckle bar across the toes
-    add(at(boxMesh(2.4, 1.1, 1.7, M.chassis), ankle.x, 1.4, footZ - 2.45 * fz));
-    add(at(boxMesh(3.4, 0.45, 0.6, M.chassis), ankle.x, 1.05, footZ + 1.75 * fz));
-    add(at(boxMesh(1.9, 1.15, 2.2, M.chassis), ankle.x, 1.25, footZ - 0.15 * fz));
-    for (const bx of [-1.55, 1.55]) {
-      add(at(boxMesh(0.26, 0.5, 3.4, M.chassis), ankle.x + bx, 1.02, footZ));
-    }
-    for (const [tx, tr] of [[-1.2, 0.1], [0, 0], [1.2, -0.1]]) {
-      const toe = boxMesh(1.05, 0.7, 1.5, M.chassis);
-      toe.position.set(ankle.x + tx, 0.76, footZ + 2.35 * fz);
+    add(at(boxMesh(2.35, 0.55, 3.1, M.legPlate), ankle.x, 0.75, footZ));
+    add(at(boxMesh(2.15, 0.32, 2.9, M.rubber), ankle.x, 0.36, footZ));
+    for (const [tx, tr] of [[-0.72, 0.08], [0, 0], [0.72, -0.08]]) {
+      const toe = boxMesh(0.66, 0.45, 1.1, M.legPlate);
+      toe.position.set(ankle.x + tx, 0.62, footZ + 1.95 * fz);
       toe.rotation.y = tr;
       add(toe);
-      add(at(boxMesh(1.0, 0.36, 0.55, M.hazard), ankle.x + tx, 0.62, footZ + 3.2 * fz));
+      add(at(boxMesh(0.6, 0.24, 0.3, M.hazard), ankle.x + tx, 0.5, footZ + 2.55 * fz));
     }
-    add(at(boxMesh(1.9, 0.6, 1.2, M.chassis), ankle.x, 0.74, footZ - 2.75 * fz));
-    add(at(boxMesh(1.65, 0.28, 0.4, M.hazard), ankle.x, 0.55, footZ - 3.35 * fz));
-    for (const cz of [-1.5, 0, 1.5]) {
-      add(at(boxMesh(3.0, 0.16, 0.4, M.steel), ankle.x, 0.33, footZ + cz));
+    add(at(boxMesh(1.35, 0.45, 0.8, M.legPlate), ankle.x, 0.68, footZ - 1.8 * fz));
+    add(at(boxMesh(1.2, 0.22, 0.3, M.hazard), ankle.x, 0.52, footZ - 2.25 * fz));
+    for (const cz of [-1.0, 1.0]) {
+      add(at(boxMesh(1.9, 0.16, 0.32, M.steel), ankle.x, 0.2, footZ + cz * fz));
     }
-    for (const bx of [-1.55, 1.55]) {
-      for (const bz of [-2.05, 2.05]) rivet(ankle.x + bx, 1.24, footZ + bz * fz, V(0, 1, 0));
+    for (const bx of [-0.95, 0.95]) {
+      for (const bz of [-1.15, 1.15]) rivet(ankle.x + bx, 1.02, footZ + bz * fz, V(0, 1, 0));
+    }
+    // short dust flaps over the ankle
+    add(at(boxMesh(1.15, 0.5, 0.22, M.legDust), ankle.x, 1.15, ankle.z + 0.68 * fz));
+    for (const bx of [-0.62, 0.62]) {
+      add(at(boxMesh(0.22, 0.5, 1.15, M.legDust), ankle.x + bx, 1.15, ankle.z));
     }
 
-    /* heavy running gear: armoured thigh and shin, wide foot skirt, and the
-       axle housing that carries the whole leg out under the deck edge */
-    add(strut(hip.clone().add(V(-0.1 * sx, -0.5, 0)), knee.clone().add(V(-0.1 * sx, 0.5, 0)), 1.8, 2.6, patch));
-    add(strut(knee.clone().add(V(0, -0.4, 0)), ankle.clone().add(V(0, 0.4, 0)), 1.9, 2.3, M.hull));
-    add(at(boxMesh(5.9, 0.5, 7.3, M.chassis), ankle.x, 1.62, footZ));
-    add(at(boxMesh(6.0, 0.24, 1.0, M.hazard), ankle.x, 1.7, footZ + 0.5 * fz));
-    add(at(boxMesh(5.0, 2.2, 3.4, M.chassis), 7.7 * sx, 13.3, 9.2 * sz));
-    add(at(boxMesh(4.2, 0.42, 3.5, patch), 7.7 * sx, 14.45, 9.2 * sz));
-    for (let i = 0; i < 3; i++) {
-      rivet(5.9 * sx, 14.4, 8.2 * sz + i * 1.0, V(0, 1, 0));
-      rivet(9.4 * sx, 14.4, 8.2 * sz + i * 1.0, V(0, 1, 0));
+    // Gather the parts into a group pinned at the hip, so the leg can step.
+    // The parts were placed in machine space, so each one moves back by the hip.
+    const lg = new THREE.Group();
+    lg.position.copy(hip);
+    for (const part of machine.children.slice(first)) {
+      machine.remove(part);
+      part.position.sub(hip);
+      lg.add(part);
     }
+    machine.add(lg);
+    // diagonal pairs step together, like a trot
+    legs.push({ group: lg, sz, phase: sx * sz > 0 ? 0 : Math.PI });
   }
 
   for (const sz of [1, -1]) {
     for (const sx of [1, -1]) leg(sx, sz);
   }
 
+  /* ---------------- belly hatch geometry ---------------- */
+  // One source of truth for the loading hatch. The cut in the belly, the
+  // coaming, the doors and the crane rails all read these values, so the
+  // opening and the hatch cannot drift apart.
+  const HATCH_Z = -3.9; // centre of the opening along the hull
+  const HATCH_Y = 11.8; // rim height, just under the belly plate
+  const HALF_W = 3.8; // half the opening across the hull
+  const HALF_D = 4.2; // half the opening along the hull
+  const RIM = 0.3; // coaming thickness round the opening
+
+  // every bay lamp hangs off the one switch on the flank
+  const bayLamps = [];
+
   /* ---------------- main hull ---------------- */
   add(at(boxMesh(11.6, 5.6, 21.0, M.hull), 0, 16.0, 0));
-  add(at(boxMesh(9.4, 1.5, 17.5, dark), 0, 12.7, 0)); // belly
+  // belly: four slabs round the hatch opening, so the hold is a real hole and
+  // not a panel painted on the underside. The cut is one coaming thickness
+  // wider than the doors, so the rim always covers its edges.
+  {
+    const HW = 4.7; // belly half width
+    const HD = 8.75; // belly half length
+    const T = 1.5; // belly thickness
+    const Y = 12.7; // belly centre height
+    const cutW = HALF_W + RIM;
+    const cutZ0 = HATCH_Z - HALF_D - RIM;
+    const cutZ1 = HATCH_Z + HALF_D + RIM;
+    for (const s of [1, -1]) {
+      add(at(boxMesh(HW - cutW, T, HD * 2, dark), s * (cutW + (HW - cutW) / 2), Y, 0));
+    }
+    add(at(boxMesh(cutW * 2, T, HD - cutZ1, dark), 0, Y, (cutZ1 + HD) / 2));
+    add(at(boxMesh(cutW * 2, T, cutZ0 + HD, dark), 0, Y, (cutZ0 - HD) / 2));
+  }
   add(at(boxMesh(12.2, 0.5, 21.6, M.chassis), 0, 18.95, 0)); // deck plate
 
   // livery bands, patch plates and grime lines on both flanks
@@ -297,6 +348,11 @@ export function buildCrawler(M, T) {
     sign.position.set(7.06 * side, 16.15, z);
     sign.rotation.y = (side * Math.PI) / 2;
     add(sign);
+
+    // work lamp over the door, and a lit kerb at the foot of the opening
+    add(at(boxMesh(0.34, 0.16, 3.9, M.chassis), 7.02 * side, 17.24, z));
+    bayLamps.push(add(at(boxMesh(0.22, 0.09, 3.6, lamp), 7.06 * side, 17.16, z)));
+    bayLamps.push(add(at(boxMesh(0.16, 0.1, 4.2, lamp), 6.6 * side, 13.92, z)));
   }
 
   for (const s of [1, -1]) {
@@ -304,6 +360,34 @@ export function buildCrawler(M, T) {
     bay(s, 0, 'craft', rustDark, false, false);
     bay(s, 6.4, 'cantina', rust, false, true);
   }
+
+  /* ---------------- bay light switch ---------------- */
+  // One big knife switch on the starboard flank, between the crafting and
+  // cantina bays. Every lamp over a bay door and under the hatch hangs off it.
+  const baySwitch = new THREE.Group();
+  baySwitch.position.set(5.86, 14.35, 3.1);
+  baySwitch.scale.setScalar(1.5); // big enough to spot and hit from the home view
+  add(baySwitch);
+  baySwitch.add(at(boxMesh(0.16, 1.15, 0.85, M.chassis), 0, 0, 0));
+  baySwitch.add(at(boxMesh(0.1, 0.95, 0.66, dark), 0.08, 0, 0));
+  baySwitch.add(at(boxMesh(0.06, 0.22, 0.7, M.hazard), 0.14, -0.46, 0));
+
+  const lever = new THREE.Group();
+  lever.position.set(0.12, 0.1, 0);
+  baySwitch.add(lever);
+  lever.add(at(boxMesh(0.1, 0.5, 0.12, M.steel), 0, 0.25, 0));
+  lever.add(at(new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), M.livery), 0, 0.52, 0));
+  lever.rotation.z = -0.45;
+
+  const onMat = new THREE.MeshStandardMaterial({ color: 0x0d2416, emissive: 0x62ff9a, emissiveIntensity: 2.4, roughness: 0.5 });
+  const offMat = new THREE.MeshStandardMaterial({ color: 0x2a1410, emissive: 0x401008, emissiveIntensity: 0.6, roughness: 0.6 });
+  const indicator = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), onMat);
+  indicator.position.set(0.16, 0.42, 0);
+  baySwitch.add(indicator);
+
+  // bracket and the conduit that carries the feed back into the hull
+  baySwitch.add(at(boxMesh(0.3, 0.12, 0.12, M.chassis), -0.1, 0.5, 0));
+  add(tube([V(5.86, 14.9, 3.1), V(5.9, 15.5, 3.4), V(5.9, 16.3, 3.7)], 0.05, M.rubber));
 
   /* ---------------- hull greebles ---------------- */
   for (const s of [1, -1]) {
@@ -560,30 +644,132 @@ export function buildCrawler(M, T) {
   mastBox.position.set(-5.45, 23.35, -9.5);
   add(mastBox);
 
-  /* ---------------- stern loading ramp ---------------- */
-  add(strut(V(0, 13.1, -10.8), V(0, 2.3, -16.4), 4.8, 0.32, patch));
-  // treads and kerbs, so it reads as a ramp and not a hanging plate
-  for (let i = 1; i < 13; i++) {
-    const k = i / 13;
-    add(at(boxMesh(4.5, 0.16, 0.5, M.steel), 0, 13.1 - 10.8 * k + 0.2, -10.8 - 5.6 * k));
+  /* ---------------- belly hatch and the crane run ---------------- */
+  // No ramp. The hull opens along its belly at the stern: two doors swing down
+  // on rams, and a run of three bridge cranes hoists cargo up through the gap.
+  // HATCH_Z, HATCH_Y, HALF_W, HALF_D and RIM are set with the belly above.
+
+  // coaming round the opening, hazard striped on the outside
+  for (const dz of [-1, 1]) {
+    add(at(boxMesh((HALF_W + RIM) * 2, 0.5, RIM, M.chassis), 0, HATCH_Y, HATCH_Z + dz * (HALF_D + RIM / 2)));
   }
   for (const s of [1, -1]) {
-    add(strut(V(2.3 * s, 13.35, -10.9), V(2.3 * s, 2.55, -16.3), 0.34, 0.2, M.chassis));
-    add(at(boxMesh(0.3, 0.3, 0.3, M.hazard), 2.3 * s, 7.8, -13.55));
+    add(at(boxMesh(RIM, 0.5, (HALF_D + RIM) * 2, M.chassis), s * (HALF_W + RIM / 2), HATCH_Y, HATCH_Z));
   }
-  // bearers under the ramp, so the underside is structure rather than a plate
-  for (const bx of [-1.5, 0, 1.5]) {
-    add(strut(V(bx, 12.85, -10.95), V(bx, 2.15, -16.45), 0.2, 0.2, M.chassis));
+  for (const s of [1, -1]) {
+    add(at(boxMesh(0.2, 0.14, (HALF_D + RIM) * 2, M.hazard), s * (HALF_W + RIM + 0.16), HATCH_Y - 0.2, HATCH_Z));
   }
-  for (let i = 1; i < 7; i++) {
-    const k = i / 7;
-    add(at(boxMesh(4.6, 0.2, 0.2, M.steel), 0, 13.0 - 10.6 * k - 0.18, -10.95 - 5.5 * k));
+  for (const dz of [-1, 1]) {
+    add(at(boxMesh((HALF_W + RIM) * 2, 0.14, 0.2, M.hazard), 0, HATCH_Y - 0.2, HATCH_Z + dz * (HALF_D + RIM + 0.16)));
   }
-  add(strut(V(-2.5, 13.4, -10.8), V(-2.5, 3.0, -16.1), 0.14, 0.14, M.steel));
-  add(strut(V(2.5, 13.4, -10.8), V(2.5, 3.0, -16.1), 0.14, 0.14, M.steel));
-  add(at(boxMesh(5.0, 0.4, 1.2, M.hazard), 0, 2.1, -16.5));
-  // ramp winch
-  add(at(boxMesh(0.6, 0.6, 0.6, M.chassis), 0, 14.0, -9.6));
+
+  // lamps under the rim, so the hold and the open doors are lit
+  for (const s of [1, -1]) {
+    bayLamps.push(add(at(boxMesh(0.12, 0.1, HALF_D * 2 - 0.4, lamp), s * (HALF_W - 0.2), HATCH_Y - 0.05, HATCH_Z)));
+  }
+  for (const dz of [-1, 1]) {
+    bayLamps.push(add(at(boxMesh(HALF_W * 2 - 0.4, 0.1, 0.12, lamp), 0, HATCH_Y - 0.05, HATCH_Z + dz * (HALF_D - 0.2))));
+  }
+
+  // the hold under the hatch: a lit deck and a glow along the rim, so the
+  // opening reads as a working space and not as a black hole
+  add(at(boxMesh(HALF_W * 2 - 0.2, 1.1, HALF_D * 2 - 0.2, warm), 0, HATCH_Y + 0.3, HATCH_Z));
+  for (const s of [1, -1]) {
+    add(at(boxMesh(0.08, 0.3, HALF_D * 2 - 0.4, warm), s * (HALF_W - 0.06), HATCH_Y - 0.15, HATCH_Z));
+  }
+  add(at(boxMesh(HALF_W * 2 - 0.4, 0.3, 0.08, warm), 0, HATCH_Y - 0.15, HATCH_Z - HALF_D + 0.08));
+  add(at(boxMesh(HALF_W * 2 - 0.6, 0.5, 0.6, dark), 0, HATCH_Y + 0.42, HATCH_Z - HALF_D + 0.6));
+
+  // two belly doors, hinged on their long edges and swung down on rams
+  for (const s of [1, -1]) {
+    const hinge = new THREE.Group();
+    hinge.position.set(s * (HALF_W + RIM / 2), HATCH_Y - 0.1, HATCH_Z);
+    hinge.rotation.z = s * 1.15;
+    add(hinge);
+
+    const leaf = boxMesh(HALF_W - 0.04, 0.26, HALF_D * 2 - 0.08, M.legPlate);
+    leaf.position.x = (-s * (HALF_W - 0.04)) / 2;
+    hinge.add(leaf);
+    // ribs and a hazard edge on the inside face of the door
+    for (const dz of [-2.0, 0, 2.0]) {
+      hinge.add(at(boxMesh(HALF_W - 0.4, 0.14, 0.3, M.chassis), (-s * (HALF_W - 0.04)) / 2, 0.18, dz));
+    }
+    hinge.add(at(boxMesh(0.22, 0.12, HALF_D * 2 - 0.3, M.hazard), -s * (HALF_W - 0.06), 0.16, 0));
+    // lamp bar on the inner face of the door
+    const doorLamp = at(boxMesh(0.14, 0.06, HALF_D * 2 - 0.8, lamp), (-s * (HALF_W - 0.04)) / 2, -0.16, 0);
+    hinge.add(doorLamp);
+    bayLamps.push(doorLamp);
+
+    const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, HALF_D * 2, 10), M.steel);
+    pin.rotation.x = Math.PI / 2;
+    hinge.add(pin);
+
+    // ram from the hull down onto the open door
+    add(rod(
+      V(s * (HALF_W + 0.55), 13.1, HATCH_Z + 1.6),
+      V(s * (HALF_W + 1.85), 10.3, HATCH_Z + 1.6),
+      0.12, M.steel, 8,
+    ));
+  }
+
+  // a run of three bridge cranes on a pair of belly rails
+  for (const s of [1, -1]) {
+    add(at(boxMesh(0.28, 0.32, HALF_D * 2 + 1.4, M.chassis), s * (HALF_W + 0.1), HATCH_Y - 0.35, HATCH_Z));
+  }
+  const craneZ = [-1.4, -4.2, -7.0];
+  const bellyCranes = [];
+  craneZ.forEach((cz, i) => {
+    const g = new THREE.Group();
+    g.position.set(0, HATCH_Y - 0.35, cz);
+    add(g);
+
+    // the bridge beam is fixed; the trolley runs along it
+    g.add(at(boxMesh(HALF_W * 2 + 0.44, 0.26, 0.44, M.legDark), 0, 0, 0));
+
+    const trolley = new THREE.Group();
+    g.add(trolley);
+    trolley.add(at(boxMesh(1.15, 0.6, 0.8, M.legPlate), 0, 0.18, 0));
+    trolley.add(at(boxMesh(1.25, 0.14, 0.9, M.hazard), 0, 0.5, 0));
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.7, 10), M.steel);
+    drum.rotation.z = Math.PI / 2;
+    drum.position.set(0, 0.1, 0.55);
+    trolley.add(drum);
+
+    // cable, block and hook hang off the trolley
+    const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1, 5), M.steel);
+    cable.position.y = -0.5;
+    trolley.add(cable);
+
+    const hoist = new THREE.Group();
+    trolley.add(hoist);
+    hoist.add(at(boxMesh(0.34, 0.3, 0.34, M.chassis), 0, -0.18, 0));
+    const hook = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.05, 5, 10), M.steel);
+    hook.position.set(0, -0.48, 0);
+    hook.rotation.y = Math.PI / 2;
+    hoist.add(hook);
+
+    // one crane carries a crate, one a fuel drum, one runs empty
+    if (i === 1) {
+      hoist.add(at(boxMesh(1.5, 1.3, 1.5, M.legPlate), 0, -1.2, 0));
+      hoist.add(at(boxMesh(1.55, 0.2, 1.55, M.hazard), 0, -0.7, 0));
+    } else if (i === 2) {
+      hoist.add(at(new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 1.5, 12), rust), 0, -1.05, 0));
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.05, 5, 10), M.steel);
+      band.position.y = -0.5;
+      hoist.add(band);
+    }
+
+    bellyCranes.push({
+      trolley, cable, hoist,
+      span: HALF_W - 0.9,
+      speed: 0.17 + i * 0.05,
+      phase: i * 2.2,
+      hoistMin: 1.5 + i * 0.2,
+      hoistMax: 3.1 + i * 0.3,
+      hoistSpeed: 0.3 + i * 0.07,
+      hoistPhase: i * 1.9,
+    });
+  });
 
   /* ---------------- the scavenger layers ---------------- */
   const scav = buildScavenger(M, T);
@@ -649,7 +835,7 @@ export function buildCrawler(M, T) {
       label: 'RUNNING GEAR',
       title: 'Running Gear',
       body: 'Four legs under armoured axle housings, on rams thick as a person, with pads wide enough not to sink. Crawlers plod \u2014 nothing about a walking town is fast.',
-      anchor: V(67, 52, 66.5),
+      anchor: V(86, 60, 62),
     },
   ];
 
@@ -665,12 +851,16 @@ export function buildCrawler(M, T) {
     walkers: town.walkers,
     turrets: town.turrets,
     cranes: [...town.cranes, hullCraneRec],
+    bellyCranes,
     armament,
     mastPods,
     rotor: null,
     emissive: { beacon, mast: mastBox },
     scale: SCALE,
     machine,
+    legs,
+    bayLamps,
+    baySwitch: { group: baySwitch, lever, indicator, onMat, offMat },
     town: town.group,
     deck: 19.2 * SCALE,
     buildings: town.buildings,

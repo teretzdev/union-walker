@@ -294,6 +294,13 @@ function requestRender(n = 2) {
   }
 }
 
+// A phone gets less of the camera, not more: the slow turn fights the thumb
+// while you read, and a tap on a marker is easy to turn into a nudge. So on a
+// touch-first screen the view stays where you leave it, a tap may drift a
+// little further, and the hint speaks of taps and pinches.
+const touchFirst = window.matchMedia('(pointer: coarse)').matches;
+const TAP_SLOP = touchFirst ? 14 : 6;
+
 const orbit = new OrbitControls(camera, renderer.domElement);
 orbit.target.copy(HOME_TARGET);
 orbit.enableDamping = true;
@@ -302,10 +309,23 @@ orbit.minDistance = 60;
 orbit.maxDistance = 1500;
 orbit.maxPolarAngle = Math.PI * 0.495;
 orbit.enablePan = false;
-orbit.autoRotate = false;
+orbit.autoRotate = !touchFirst; // a slow turn, so the crawler shows itself
 orbit.autoRotateSpeed = 0.14;
 orbit.addEventListener('change', () => requestRender(2));
 orbit.update();
+
+// Come back to the slow turn a few seconds after the viewer lets go, so the
+// camera does not fight their own drag.
+let orbitHold = 0;
+function holdAutoRotate() {
+  orbit.autoRotate = false;
+  clearTimeout(orbitHold);
+  orbitHold = setTimeout(() => {
+    if (!touchFirst && !isRoom(mode)) orbit.autoRotate = true;
+  }, 4000);
+}
+orbit.addEventListener('start', holdAutoRotate);
+
 
 const look = { yaw: Math.PI, pitch: -0.05 };
 let mode = 'exterior';
@@ -504,16 +524,19 @@ modeButtons.forEach((b) => b.addEventListener('click', () => setMode(b.dataset.m
 
 function updateUI() {
   modeButtons.forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+  // no keyboard on a phone, so the key hint is dropped there
   hint.textContent =
     mode === 'interior'
-      ? 'Drag to look around the command bay · press 3 for the cantina'
+      ? `Drag to look around the command bay${touchFirst ? '' : ' · press 3 for the cantina'}`
       : mode === 'cantina'
-        ? 'Drag to look around the cantina · press 4 for the mech bay'
+        ? `Drag to look around the cantina${touchFirst ? '' : ' · press 4 for the mech bay'}`
         : mode === 'mechbay'
-          ? 'Drag to look around the mech bay · press 2 for the bridge'
+          ? `Drag to look around the mech bay${touchFirst ? '' : ' · press 2 for the bridge'}`
           : mode === 'cutaway'
-            ? 'Hull ghosted · drag to orbit · press 2, 3 or 4 to step inside'
-            : 'Drag to orbit · scroll to zoom · click a marker';
+            ? `Hull ghosted · drag to orbit${touchFirst ? '' : ' · press 2, 3 or 4 to step inside'}`
+            : touchFirst
+              ? 'Drag to orbit · pinch to zoom · tap a marker'
+              : 'Drag to orbit · scroll to zoom · click a marker or the bay switch';
 }
 
 function setMode(next) {
@@ -532,6 +555,7 @@ function setMode(next) {
     setFaded(next === 'cutaway');
   }
 
+  orbit.autoRotate = !isRoom(next) && !touchFirst;
   mode = next;
   card.classList.remove('open');
   updateUI();
@@ -565,6 +589,41 @@ window.addEventListener('pointermove', (e) => {
 window.addEventListener('pointerup', () => {
   dragging = false;
   renderer.domElement.style.cursor = '';
+});
+
+/* ------------------------------------------------------------------ */
+/* Bay light switch                                                    */
+/* ------------------------------------------------------------------ */
+// The switch is a real object on the hull, so it is picked with a ray. A drag
+// that orbits the camera must not flip it: only a short, still click counts.
+const raycaster = new THREE.Raycaster();
+const pick = new THREE.Vector2();
+let pressAt = null;
+let bayLightsOn = true;
+
+function setBayLights(on) {
+  bayLightsOn = on;
+  crawler.bayLamps.forEach((m) => {
+    m.visible = on;
+  });
+  crawler.baySwitch.lever.rotation.z = on ? -0.45 : 0.45;
+  crawler.baySwitch.indicator.material = on ? crawler.baySwitch.onMat : crawler.baySwitch.offMat;
+  requestRender(2);
+}
+
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  pressAt = { x: e.clientX, y: e.clientY };
+});
+
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!pressAt) return;
+  const moved = Math.hypot(e.clientX - pressAt.x, e.clientY - pressAt.y);
+  pressAt = null;
+  if (moved > TAP_SLOP || isRoom(mode) || tween) return;
+
+  pick.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
+  raycaster.setFromCamera(pick, camera);
+  if (raycaster.intersectObject(crawler.baySwitch.group, true).length) setBayLights(!bayLightsOn);
 });
 
 /* ------------------------------------------------------------------ */
@@ -708,17 +767,89 @@ function updateHotspots() {
 }
 
 /* ------------------------------------------------------------------ */
+/* Shadows                                                             */
+/* ------------------------------------------------------------------ */
+// The shadow map is redrawn now and then for the walking legs and the working
+// cranes, so the pass has to stay cheap. Only big parts go back in it: at this
+// size a rivet, a railing or a crate casts nothing you can see, and there are
+// more than a thousand of them.
+scene.updateMatrixWorld(true);
+const shadowScale = new THREE.Vector3();
+const SHADOW_MIN = 10; // world metres
+scene.traverse((o) => {
+  if (!o.isMesh || !o.castShadow) return;
+  if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+  const s = o.getWorldScale(shadowScale);
+  if (o.geometry.boundingSphere.radius * Math.max(s.x, s.y, s.z) < SHADOW_MIN) o.castShadow = false;
+});
+
+/* ------------------------------------------------------------------ */
+/* Cranes                                                              */
+/* ------------------------------------------------------------------ */
+// The deck derricks and the rear crane slew, luff and hoist. The three belly
+// cranes run their trolleys along the rails and hoist their loads.
+function animateCranes(t) {
+  for (const c of crawler.cranes) {
+    c.slew.rotation.y = c.base + Math.sin(t * c.speed + c.phase) * c.amp;
+    c.boom.rotation.x = c.boomBase + Math.sin(t * c.speed * 0.7 + c.phase) * c.boomAmp;
+    const k = (Math.sin(t * c.hoistSpeed + c.phase * 1.7) + 1) / 2;
+    const drop = THREE.MathUtils.lerp(c.hoistMin, c.hoistMax, k);
+    c.cable.scale.y = drop;
+    c.cable.position.y = -drop / 2;
+    c.block.position.y = -drop;
+  }
+
+  for (const c of crawler.bellyCranes) {
+    c.trolley.position.x = Math.sin(t * c.speed + c.phase) * c.span;
+    const k = (Math.sin(t * c.hoistSpeed + c.hoistPhase) + 1) / 2;
+    const drop = THREE.MathUtils.lerp(c.hoistMin, c.hoistMax, k);
+    c.cable.scale.y = drop;
+    c.cable.position.y = -drop / 2;
+    c.hoist.position.y = -drop;
+  }
+}
+
+// A slow plod. Each leg shortens on the rams to lift its foot, so the foot
+// never sinks into the ground, and the hull rides the gait.
+function animateWalk(t) {
+  for (const l of crawler.legs) {
+    const s = Math.sin(t * 0.9 + l.phase);
+    l.group.scale.y = 1 - 0.035 * Math.max(0, s);
+    l.group.rotation.x = -l.sz * 0.012 * s;
+  }
+  crawler.machine.position.y = Math.sin(t * 1.8) * 1.2;
+  crawler.machine.rotation.z = Math.sin(t * 0.9) * 0.003;
+}
+
+/* ------------------------------------------------------------------ */
 /* Frame loop                                                          */
 /* ------------------------------------------------------------------ */
 let screensDrawn = false;
 let booted = false;
+let lastShadow = 0;
+let lastDraw = 0;
 
 function frame(now) {
   const dt = Math.min((now - prev) / 1000, 0.05);
   prev = now;
 
-  // Static scene: the crew, guns and cranes stand where they were placed and
-  // nothing moves. The instrument screens are painted once so they aren't blank.
+  const moving = !isRoom(mode);
+
+  // the cranes read fine at about thirty frames a second, and the scene is
+  // heavy, so skip the odd frame instead of drawing every one
+  if (moving && !tween && now - lastDraw < 32) {
+    requestAnimationFrame(frame);
+    return;
+  }
+  lastDraw = now;
+
+  // The crew and guns stand where they were placed. The cranes work, so the
+  // loop keeps drawing while they move. The screens are painted once.
+  if (moving) {
+    animateCranes(now / 1000);
+    animateWalk(now / 1000);
+  }
+
   if (!screensDrawn) {
     screensDrawn = true;
     T.screens[0].draw(0);
@@ -762,16 +893,23 @@ function frame(now) {
     }
   }
 
-  // shadows are static: draw them once, then stop re-rendering the depth map
+  // shadows are mostly static: draw them once, then refresh them now and then
+  // so the moving cranes do not leave their shadows behind
   if (!shadowsFrozen) {
     renderer.shadowMap.autoUpdate = false;
     shadowsFrozen = true;
+  }
+  // a shadow pass costs about three frames, so keep it rare: once every five
+  // seconds, and never in the middle of a drag
+  if (moving && !dragging && !tween && now - lastShadow > 5000) {
+    lastShadow = now;
+    renderer.shadowMap.needsUpdate = true;
   }
 
   warm = Math.max(0, warm - 1);
   // keep drawing while the lens is still easing to its new value, so a resize
   // while standing in a room does not freeze the fov half way
-  if (warm > 0 || tween || Math.abs(camera.fov - targetFov) > 0.05) {
+  if (warm > 0 || tween || moving || Math.abs(camera.fov - targetFov) > 0.05) {
     requestAnimationFrame(frame);
   } else {
     running = false;
