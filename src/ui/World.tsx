@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { createBattlefield, type BattleUnitView } from '../world/battle';
 import { createBay } from '../world/bay';
-import { createCrawlerRun } from '../world/crawler';
+import { createCrawlerRun, type CrawlerView } from '../world/crawler';
 import { createTitle } from '../world/title';
 import type { WalkerVariant } from '../three/walkerModel';
 import { DEFAULT_QUALITY, type Quality } from '../world/quality';
@@ -21,6 +21,8 @@ interface Props {
   shot?: { n: number; from: string; to: string } | null;
   /** Crawler only: how much of the walking town to build. */
   quality?: Quality;
+  /** Crawler only: outside the hull, or standing in a room. */
+  view?: CrawlerView;
   /** Bay only. */
   variant?: WalkerVariant;
   damaged?: boolean;
@@ -35,13 +37,25 @@ export function World({
   onPick,
   shot,
   quality = DEFAULT_QUALITY,
+  view = 'exterior',
   variant,
   damaged,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const api = useRef<{ sync?: (u: BattleUnitView[]) => void; setTarget?: (id: string | null) => void; fire?: (a: string, b: string) => void; resize?: () => void; dispose?: () => void } | null>(null);
+  const api = useRef<{
+    sync?: (u: BattleUnitView[]) => void;
+    setTarget?: (id: string | null) => void;
+    fire?: (a: string, b: string) => void;
+    setView?: (v: CrawlerView) => void;
+    resize?: () => void;
+    dispose?: () => void;
+  } | null>(null);
   const pickRef = useRef(onPick);
   pickRef.current = onPick;
+  // The scene is built once per screen. A view picked before the build (or
+  // kept across a quality change) is pushed in when the handle is ready.
+  const viewRef = useRef(view);
+  viewRef.current = view;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -63,6 +77,7 @@ export function World({
       return;
     }
     api.current = handle;
+    if (handle?.setView) handle.setView(viewRef.current);
 
     const ro = new ResizeObserver(() => handle?.resize?.());
     ro.observe(canvas);
@@ -74,6 +89,10 @@ export function World({
     // the scene is built once per screen; state is pushed in below
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, quality]);
+
+  useEffect(() => {
+    api.current?.setView?.(view);
+  }, [view]);
 
   useEffect(() => {
     api.current?.sync?.(units ?? []);

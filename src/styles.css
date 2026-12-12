@@ -554,6 +554,74 @@ button:disabled {
 .crawler-note {
   margin: 0;
 }
+/* Where you stand: outside the hull, or in one of its rooms. */
+.crawler-walk {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-self: flex-start;
+  margin-top: auto;
+  padding: 5px;
+  border: 1px solid rgba(58, 49, 41, 0.85);
+  border-radius: 12px;
+  background: rgba(14, 11, 8, 0.62);
+  backdrop-filter: blur(9px);
+}
+.walk-btn {
+  font-family: ui-monospace, monospace;
+  font-size: 0.56rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--dim);
+  background: transparent;
+  border: 0;
+  padding: 8px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: color 0.16s, background 0.16s;
+}
+.walk-btn:hover {
+  color: var(--paper);
+  background: rgba(255, 255, 255, 0.06);
+}
+.walk-btn.on {
+  color: #180f0a;
+  background: var(--rust);
+}
+.walk-btn:focus-visible {
+  outline: 1px solid var(--rust-soft);
+  outline-offset: 2px;
+}
+/* The room you are standing in, and the module it leads to. */
+.crawler-room {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+  width: fit-content;
+  max-width: 640px;
+  padding: 12px 16px;
+  border: 1px solid rgba(58, 49, 41, 0.85);
+  border-left: 2px solid var(--rust);
+  border-radius: 12px;
+  background: rgba(14, 11, 8, 0.72);
+  backdrop-filter: blur(9px);
+}
+.crawler-room p {
+  margin: 4px 0 0;
+  font-size: 0.84rem;
+  line-height: 1.4;
+  color: var(--paper);
+  max-width: 48ch;
+}
+.crawler-room .crawler-room-hint {
+  font-family: ui-monospace, monospace;
+  font-size: 0.54rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
 .crawler-dock {
   display: grid;
   grid-template-columns: 1.2fr repeat(5, minmax(0, 1fr));
@@ -2548,6 +2616,14 @@ button.job:disabled {
   }
   .crawler-dock {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .crawler-walk {
+    align-self: stretch;
+  }
+  .walk-btn {
+    flex: 1 1 0;
+    padding: 8px 6px;
+    letter-spacing: 0.06em;
   }
   .dialog-cols {
     grid-template-columns: 1fr;

@@ -5,6 +5,7 @@ import { bankTotal, deployable, exportSave, importSave, type Campaign } from '..
 import type { Mission } from '../engine/missions';
 import { parseRecording, type FightRecording } from '../engine/recorder';
 import { QUALITY, QUALITY_ORDER, loadQuality, saveQuality, type Quality } from '../world/quality';
+import type { CrawlerView } from '../world/crawler';
 import { Gauge } from './Instruments';
 import { World } from './World';
 import Dialog from './crawler/Dialog';
@@ -25,6 +26,37 @@ interface Props {
 
 type PanelId = 'board' | 'bay' | 'downtime' | 'workshop' | 'sites' | 'log' | 'files' | 'display';
 
+// The rooms inside the crawler are part of the game: each one opens the module
+// that belongs to it, so the bridge, the cantina and the bay are places you go.
+const ROOMS: Record<
+  Exclude<CrawlerView, 'exterior'>,
+  { label: string; title: string; line: string; panel: PanelId; action: string }
+> = {
+  bridge: {
+    label: 'Bridge',
+    title: 'Command bay',
+    line: 'The holomap table, the survey gear, and the crew who decide where 240 people walk next.',
+    panel: 'sites',
+    action: 'Open the sites',
+  },
+  cantina: {
+    label: 'Cantina',
+    title: 'Cantina',
+    line: 'Food, water purifiers, and the rumours that decide where the next salvage run goes.',
+    panel: 'downtime',
+    action: 'Take downtime',
+  },
+  mechbay: {
+    label: 'Mech bay',
+    title: 'Mech bay',
+    line: 'Your bay, your Mech, and the spares and scrap that keep it walking.',
+    panel: 'bay',
+    action: 'Fit out the Mech',
+  },
+};
+
+const VIEWS: CrawlerView[] = ['exterior', 'bridge', 'cantina', 'mechbay'];
+
 export default function Crawler({ campaign, onChange, onDeploy, onReset, onReplay }: Props) {
   const pregen = pregenById(campaign.pilotId);
   const [panel, setPanel] = useState<PanelId | null>(null);
@@ -32,6 +64,8 @@ export default function Crawler({ campaign, onChange, onDeploy, onReset, onRepla
   const [note, setNote] = useState<string | null>(null);
   // How much of the town the hub builds. Saved in this browser.
   const [quality, setQuality] = useState<Quality>(() => loadQuality());
+  // Where the camera stands: outside the hull, or in one of its rooms.
+  const [view, setView] = useState<CrawlerView>('exterior');
   // Close the popup on a choice, so the hub itself shows the new detail.
   const choose = (next: Quality) => {
     setQuality(next);
@@ -100,7 +134,7 @@ export default function Crawler({ campaign, onChange, onDeploy, onReset, onRepla
 
   return (
     <main className="crawler">
-      <World key={quality} mode="crawler" className="crawler-bg" quality={quality} />
+      <World key={quality} mode="crawler" className="crawler-bg" quality={quality} view={view} />
       <div className="crawler-grade" aria-hidden="true" />
 
       <header className="crawler-hud">
@@ -162,6 +196,34 @@ export default function Crawler({ campaign, onChange, onDeploy, onReset, onRepla
       </section>
 
       {note && <p className="hint ok crawler-note">{note}</p>}
+
+      {view !== 'exterior' && (
+        <section className="crawler-room" aria-live="polite">
+          <div>
+            <span className="brief-kicker">
+              Inside &middot; {ROOMS[view].title}
+            </span>
+            <p>{ROOMS[view].line}</p>
+            <p className="crawler-room-hint">Drag to look around.</p>
+          </div>
+          <button className="ghost" onClick={() => setPanel(ROOMS[view].panel)}>
+            {ROOMS[view].action}
+          </button>
+        </section>
+      )}
+
+      <nav className="crawler-walk" aria-label="Where you stand">
+        {VIEWS.map((id) => (
+          <button
+            key={id}
+            className={'walk-btn' + (id === view ? ' on' : '')}
+            aria-pressed={id === view}
+            onClick={() => setView(id)}
+          >
+            {id === 'exterior' ? 'Outside' : ROOMS[id].label}
+          </button>
+        ))}
+      </nav>
 
       <nav className="crawler-dock" aria-label="Crawler modules">
         <button className="dock-btn deploy" onClick={() => setPanel('board')}>
