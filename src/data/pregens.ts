@@ -1,11 +1,24 @@
 import type { Unit, Weapon } from '../engine/core';
 
+export type AbilityEffect =
+  | { kind: 'repair'; amount: number }
+  | { kind: 'stress'; amount: number }
+  | { kind: 'move' }
+  | { kind: 'snipe' }
+  | { kind: 'taunt' }
+  | { kind: 'vulnerable' }
+  | { kind: 'scan' }
+  | { kind: 'hack' }
+  | { kind: 'cargo'; amount: number };
+
 export interface Ability {
   name: string;
   cost: number;
   timing: string;
   text: string;
   kind?: 'passive';
+  /** What the button does in a scene. Passive abilities have none. */
+  effect?: AbilityEffect;
 }
 
 export interface MountedItem {
@@ -214,8 +227,8 @@ export const PREGENS: Pregen[] = [
       motto: 'No job too big',
       inventory: ['Revolver (2HP, Close)', 'Rigging Jack (Load)', 'Portable Comms Unit'],
       abilities: [
-        { name: 'Let\u2019s Make a Deal', cost: 2, timing: 'Short Action', text: 'Barter with any willing group for aid, healing or facilities. You must offer something of real value.' },
-        { name: 'Folk Song', cost: 2, timing: 'Short Action', text: 'Set a mood for nearby non-hostile NPCs: Bright, Somber or Proud.' },
+        { name: 'Let\u2019s Make a Deal', cost: 2, timing: 'Short Action', effect: { kind: 'repair', amount: 4 }, text: 'Barter with any willing group for aid, healing or facilities. You must offer something of real value.' },
+        { name: 'Folk Song', cost: 2, timing: 'Short Action', effect: { kind: 'stress', amount: 4 }, text: 'Set a mood for nearby non-hostile NPCs: Bright, Somber or Proud.' },
         { name: 'No Job Too Big', cost: 0, timing: 'Passive', kind: 'passive', text: 'Any Mech you pilot gains 6 extra Cargo Slots (already included in the Atlas\u2019s 26).' },
       ],
     },
@@ -245,8 +258,8 @@ export const PREGENS: Pregen[] = [
       motto: 'Failure is the mother of success',
       inventory: ['Anti-Matter Sniper Rifle (3SP, Long)', 'Scrap Metal Katana (2HP, Close)', 'Electro Grappling Hook (Climber)'],
       abilities: [
-        { name: 'You Shot First', cost: 2, timing: 'Free Action', text: 'Act first in an altercation, as if you rolled a 20 on the Who Acts First table.' },
-        { name: 'Snipe', cost: 3, timing: 'Free Action', text: 'Your next ranged attack deals double damage and reaches one range band further.' },
+        { name: 'You Shot First', cost: 2, timing: 'Free Action', effect: { kind: 'move' }, text: 'Act first in an altercation, as if you rolled a 20 on the Who Acts First table.' },
+        { name: 'Snipe', cost: 3, timing: 'Free Action', effect: { kind: 'snipe' }, text: 'Your next ranged attack deals double damage and reaches one range band further.' },
         { name: 'Anti-Matter Rifle', cost: 0, timing: 'Passive', kind: 'passive', text: 'You own an Anti-Matter Sniper Rifle only you can use.' },
       ],
     },
@@ -277,9 +290,9 @@ export const PREGENS: Pregen[] = [
       motto: 'Be kind, for everyone you meet is fighting a hard battle',
       inventory: ['Assault Rifle (3HP, Medium)', 'First Aid Kit (2HP, Close)', 'Improvised Explosive Device (3SP, Close)'],
       abilities: [
-        { name: 'Provoke', cost: 2, timing: 'Standard Action', text: 'A target at Close Range focuses all hostility on you for 10 minutes.' },
-        { name: 'Wastelander', cost: 2, timing: 'Short Action', text: 'Request shelter, help, food or Tier 1 scrap from wastelanders.' },
-        { name: 'Overpower', cost: 2, timing: 'Standard Action', text: 'Pin a target of similar size: they are Vulnerable until they spend a Standard Action.' },
+        { name: 'Provoke', cost: 2, timing: 'Standard Action', effect: { kind: 'taunt' }, text: 'A target at Close Range focuses all hostility on you for 10 minutes.' },
+        { name: 'Wastelander', cost: 2, timing: 'Short Action', effect: { kind: 'repair', amount: 2 }, text: 'Request shelter, help, food or Tier 1 scrap from wastelanders.' },
+        { name: 'Overpower', cost: 2, timing: 'Standard Action', effect: { kind: 'vulnerable' }, text: 'Pin a target of similar size: they are Vulnerable until they spend a Standard Action.' },
       ],
     },
     {
@@ -309,9 +322,9 @@ export const PREGENS: Pregen[] = [
       motto: 'It\u2019s not a bug, it\u2019s a feature',
       inventory: ['Modded Blue Laser Rifle (4HP, Close)', 'Servo Foot (2HP, Close)', 'Hacking Kit', 'Salvaging Tools'],
       abilities: [
-        { name: 'Well, Actually...', cost: 2, timing: 'Standard Action', text: 'Talk confidently about any tech: roll the die to ask 2\u20134 questions.' },
+        { name: 'Well, Actually...', cost: 2, timing: 'Standard Action', effect: { kind: 'scan' }, text: 'Talk confidently about any tech: roll the die to ask 2\u20134 questions.' },
         { name: 'Hacking Kit', cost: 0, timing: 'Passive', kind: 'passive', text: 'Use Hacking-trait abilities while piloting, paid with AP or EP.' },
-        { name: 'System Hack', cost: 2, timing: 'Standard Action', text: 'Target a System or Module at Medium Range: roll — destroyed, damaged, or offline for a turn.' },
+        { name: 'System Hack', cost: 2, timing: 'Standard Action', effect: { kind: 'hack' }, text: 'Target a System or Module at Medium Range: roll — destroyed, damaged, or offline for a turn.' },
       ],
     },
     {
@@ -343,9 +356,9 @@ export const PREGENS: Pregen[] = [
       motto: 'Call me, or screw it up yourself',
       inventory: ['Riveting Gun (2HP, Close)', 'Salvaging Tools', 'Portable Arc Welder (Repair)', 'High Tensile Wire (Load, Climber)'],
       abilities: [
-        { name: 'Mass Field Repair', cost: 3, timing: 'Long Action', text: 'Restore up to 12 SP across any number of Mechs that have at least 1 SP.' },
-        { name: 'If I Cut This Wire...', cost: 2, timing: 'Standard Action', text: 'Damage a System or Module on a Mech at Close Range until repaired.' },
-        { name: 'Talk Shop', cost: 2, timing: 'Short Action', text: 'Swap a local saying, then ask up to 2 questions answered in full.' },
+        { name: 'Mass Field Repair', cost: 3, timing: 'Long Action', effect: { kind: 'repair', amount: 12 }, text: 'Restore up to 12 SP across any number of Mechs that have at least 1 SP.' },
+        { name: 'If I Cut This Wire...', cost: 2, timing: 'Standard Action', effect: { kind: 'hack' }, text: 'Damage a System or Module on a Mech at Close Range until repaired.' },
+        { name: 'Talk Shop', cost: 2, timing: 'Short Action', effect: { kind: 'scan' }, text: 'Swap a local saying, then ask up to 2 questions answered in full.' },
       ],
     },
     {
@@ -375,8 +388,8 @@ export const PREGENS: Pregen[] = [
       motto: 'A Salvager knows nothing is truly lost',
       inventory: ['12 Bore Zip Gun (2HP, Close)', 'Salvaging Tools', 'Rigging Jack (Load)', 'Portable Arc Welder (Repair)'],
       abilities: [
-        { name: 'Squeeze It In', cost: 1, timing: 'Standard Action', text: '+1 Cargo Capacity to a Mech for 24 hours. Stackable.' },
-        { name: 'Mass Field Repair', cost: 3, timing: 'Long Action', text: 'Restore up to 12 SP across any number of Mechs that have at least 1 SP.' },
+        { name: 'Squeeze It In', cost: 1, timing: 'Standard Action', effect: { kind: 'cargo', amount: 1 }, text: '+1 Cargo Capacity to a Mech for 24 hours. Stackable.' },
+        { name: 'Mass Field Repair', cost: 3, timing: 'Long Action', effect: { kind: 'repair', amount: 12 }, text: 'Restore up to 12 SP across any number of Mechs that have at least 1 SP.' },
         { name: 'Expert Salvager', cost: 0, timing: 'Passive', kind: 'passive', text: '+1 Scrap of the area\u2019s Tech Level when salvaging; +1 extra when scrapping a System or Module.' },
       ],
     },

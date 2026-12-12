@@ -27,7 +27,7 @@ export const CANTINA_EYE = V(-2.5, 15.15, 1.5);
 export const MECH_BAY_EYE = V(0.3, 15.05, -8.1);
 
 
-export function buildCrawler(M, T) {
+export function buildCrawler(M, T, opts = {}) {
   const root = new THREE.Group();
   const shell = new THREE.Group(); // everything that ghosts out in cutaway
   root.add(shell);
@@ -293,10 +293,13 @@ export function buildCrawler(M, T) {
       }
     }
 
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.92), signMat(T.signs[labelKey]));
-    sign.position.set(7.06 * side, 16.15, z);
-    sign.rotation.y = (side * Math.PI) / 2;
-    add(sign);
+    const signTex = T.signs?.[labelKey];
+    if (signTex) {
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.92), signMat(signTex));
+      sign.position.set(7.06 * side, 16.15, z);
+      sign.rotation.y = (side * Math.PI) / 2;
+      add(sign);
+    }
   }
 
   for (const s of [1, -1]) {
@@ -585,14 +588,23 @@ export function buildCrawler(M, T) {
   // ramp winch
   add(at(boxMesh(0.6, 0.6, 0.6, M.chassis), 0, 14.0, -9.6));
 
+  // The deck settlement and the scavenger layers are thousands of meshes. A
+  // distant view can skip them and keep the hull, legs and gear; each layer can
+  // also be dropped on its own, so a slow machine still gets the flanks.
+  const detail = opts.detail !== false;
+  const wantScavenger = opts.scavenger ?? detail;
+  const wantTown = opts.town ?? detail;
+
   /* ---------------- the scavenger layers ---------------- */
-  const scav = buildScavenger(M, T);
+  const scav = wantScavenger ? buildScavenger(M, T) : { group: new THREE.Group(), animated: [] };
   shell.add(scav.group);
 
   /* ---------------- the settlement on the deck ---------------- */
   // In metres, on top of the scaled hull: an avenue, two cross streets,
   // service alleys, dozens of houses and a market square at the stern.
-  const town = buildTown(M, T, SCALE);
+  const town = wantTown
+    ? buildTown(M, T, SCALE)
+    : { group: new THREE.Group(), animated: [], anchors: {}, walkers: [], turrets: [], cranes: [], buildings: 0 };
   shell.add(town.group);
 
   /* ---------------- hotspots ---------------- */

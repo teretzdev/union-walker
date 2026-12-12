@@ -5,9 +5,24 @@
 import type { RangeBand, Weapon } from '../engine/core';
 import { PREGENS, type MountedItem } from './pregens';
 
+export type GearAction =
+  | { kind: 'repair'; amount: number; ep: number }
+  | { kind: 'shield'; ep: number }
+  | { kind: 'scan'; ep: number }
+  | { kind: 'hack'; ep: number }
+  | { kind: 'targeter'; ep: number }
+  | { kind: 'chaff'; ep: number }
+  | { kind: 'evasion'; ep: number }
+  | { kind: 'flare'; ep: number }
+  | { kind: 'damage'; amount: number; ep: number }
+  | { kind: 'stress'; amount: number; ep: number }
+  | { kind: 'selfdestruct'; ep: number };
+
 export interface CatalogueItem extends MountedItem {
   /** Present when mounting this System gives the Mech a weapon. */
   weapon?: Omit<Weapon, 'id' | 'name'>;
+  /** Present when the item can be used in a scene. */
+  action?: GearAction;
 }
 
 interface WeaponSpec {
@@ -115,6 +130,34 @@ export const GEAR: Record<string, CatalogueItem> = Object.fromEntries([
   ...pregenItems.map((i) => [i.name, i] as const),
   ...[...BOOK_SYSTEMS, ...BOOK_MODULES].map((i) => [i.name, i] as const),
 ]);
+
+/** In-scene actions, keyed by item name. Items not listed are passive. */
+const ACTIONS: Record<string, GearAction> = {
+  'Welding Laser': { kind: 'repair', amount: 3, ep: 2 },
+  'Shield Projector': { kind: 'shield', ep: 1 },
+  'Survey Scanner': { kind: 'scan', ep: 2 },
+  'Damage Assessor': { kind: 'scan', ep: 2 },
+  'Comms Tapper': { kind: 'scan', ep: 2 },
+  'Database Hacking Chip': { kind: 'hack', ep: 1 },
+  'Reactor Overload Module': { kind: 'hack', ep: 2 },
+  'Reactor Overload': { kind: 'hack', ep: 2 },
+  'Pinpoint Targeter': { kind: 'targeter', ep: 2 },
+  'Laser Guidance': { kind: 'targeter', ep: 3 },
+  'Multi-Targeter': { kind: 'targeter', ep: 1 },
+  'Chaff Launcher': { kind: 'chaff', ep: 1 },
+  'ECM Transmitter': { kind: 'chaff', ep: 3 },
+  'Evasion Protocols': { kind: 'evasion', ep: 2 },
+  'Firewall Module': { kind: 'evasion', ep: 2 },
+  'Reactor Flare Module': { kind: 'flare', ep: 2 },
+  'Offensive Protocols': { kind: 'damage', amount: 3, ep: 0 },
+  'Personal Recreation Device': { kind: 'stress', amount: 4, ep: 0 },
+  'Self Destruct Module': { kind: 'selfdestruct', ep: 0 },
+};
+
+for (const [name, action] of Object.entries(ACTIONS)) {
+  const item = GEAR[name];
+  if (item) item.action = action;
+}
 
 export const GEAR_NAMES = Object.keys(GEAR).sort((a, b) => a.localeCompare(b));
 

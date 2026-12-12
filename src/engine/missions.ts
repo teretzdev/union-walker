@@ -3,15 +3,25 @@
 // patron who remembers whether the crew came through. Pure and seeded, so the
 // same week and seed always post the same board.
 import { nextRandom } from './core';
-import { TITLES, generateContract } from './contracts';
-import { encounterById, npcById } from '../data/npcs';
-import { SITES, npcsAtSite, siteById, worldNpc } from '../data/world';
+import { ENCOUNTERS, npcById } from '../data/npcs';
+import { SITES, npcsAtSite, siteById, worldNpc, type WorldNpc } from '../data/world';
 import type { Objective } from './scene';
 
-/** Offers posted each week. */
-export const BOARD_SIZE = 4;
+/** Offers posted each week; one per encounter, so no two cards read alike. */
+export const BOARD_SIZE = Math.min(4, ENCOUNTERS.length);
 
 export const RISK_LABEL = ['Light', 'Contested', 'Hot'] as const;
+
+const TITLES = [
+  'Escort the water run',
+  'Recover the black box',
+  'Clear the toll road',
+  'Stand guard at the dig',
+  'Repossess a chassis',
+  'Sweep the dead relay',
+  'Pull the survey team out',
+  'Audit the scrap claim',
+];
 
 export interface MissionPay {
   tech: number;
@@ -21,15 +31,12 @@ export interface MissionPay {
 export interface Mission {
   /** Stable within the week it was posted. */
   id: string;
-  week: number;
   siteId: string;
   patronId: string;
   title: string;
-  brief: string;
   /** What the patron actually wants, in plain words. */
   goal: string;
   encounterId: string;
-  objective: Objective;
   pay: MissionPay;
   /** 1-3, from how many Mechs are on the other side. */
   risk: 1 | 2 | 3;
@@ -38,8 +45,8 @@ export interface Mission {
 /** Reputation with a person, from -5 (hostile) to +5 (ally). */
 export type Standing = Record<string, number>;
 
-export const STANDING_MIN = -5;
-export const STANDING_MAX = 5;
+const STANDING_MIN = -5;
+const STANDING_MAX = 5;
 
 const clampStanding = (n: number) => Math.max(STANDING_MIN, Math.min(STANDING_MAX, n));
 
@@ -61,32 +68,21 @@ export function shiftStanding(standing: Standing, npcId: string, delta: number):
 }
 
 /** What an NPC says to the crew right now. */
-export function spokenLine(npcId: string, standing: number): string {
-  const npc = worldNpc(npcId);
-  if (!npc) return '';
+export function spokenLine(npc: WorldNpc, standing: number): string {
   if (standing >= 1) return npc.warm;
   if (standing <= -1) return npc.cold;
   return npc.greeting;
 }
 
-export interface MissionResult {
-  /** Change to the patron's standing. */
-  delta: number;
-  note: string;
-}
-
 /** A finished job is worth one point with its patron; a failed one costs one. */
-export function settleMission(mission: Mission, won: boolean): MissionResult {
-  const patron = worldNpc(mission.patronId);
-  const site = siteById(mission.siteId);
-  const delta = won ? 1 : -1;
-  const name = patron?.name ?? 'The patron';
-  const place = site?.name ?? 'the site';
+export function settleMission(mission: Mission, won: boolean): { delta: number; note: string } {
+  const patronName = worldNpc(mission.patronId)?.name ?? 'The patron';
+  const place = siteById(mission.siteId)?.name ?? 'the site';
   return {
-    delta,
+    delta: won ? 1 : -1,
     note: won
-      ? `${name} at ${place} marks the job done. Your name is good there.`
-      : `${name} at ${place} is not pleased. The job was not finished.`,
+      ? `${patronName} at ${place} marks the job done. Your name is good there.`
+      : `${patronName} at ${place} is not pleased. The job was not finished.`,
   };
 }
 
@@ -102,53 +98,48 @@ function goalFor(objective: Objective, place: string): string {
   return `Hold the ground for ${objective.volleys} enemy activations, then pull out.`;
 }
 
-/** Deterministic index from a seed and a salt. */
-const indexFrom = (seed: number, salt: number, length: number): number => {
-  const [value] = nextRandom((seed + salt * 2654435761) >>> 0);
-  return Math.floor(value * length) % Math.max(1, length);
-};
+/** Seeded Fisher-Yates: the same seed always deals the same order. */
+function shuffle<T>(list: readonly T[], seed: number): T[] {
+  const out = [...list];
+  let cursor = seed >>> 0;
+  for (let i = out.length - 1; i > 0; i--) {
+    const [value, next] = nextRandom(cursor);
+    cursor = next;
+    const j = Math.floor(value * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
 
 export function generateBoard(week: number, seed: number): Mission[] {
-  const board: Mission[] = [];
-  const taken = new Set<string>();
-  const usedTitles = new Set<string>();
+  // The crawler is home, not a job: she does not post work against herself.
+  const sites = shuffle(
+    SITES.filter((s) => s.id !== 'crawler'),
+    seed + week * 7919,
+  ).slice(0, BOARD_SIZE);
+  const titles = shuffle(TITLES, seed + week * 104729);
+  const encounters = shuffle(ENCOUNTERS, seed + week * 31).slice(0, BOARD_SIZE);
 
-  for (let i = 0; i < BOARD_SIZE; i++) {
-    const contract = generateContract(week, seed + i * 104729);
-    let site = SITES[indexFrom(seed + week * 7919, i + 1, SITES.length)];
-    if (taken.has(site.id)) {
-      const free = SITES.filter((s) => !taken.has(s.id));
-      if (free.length) site = free[indexFrom(seed, i + 11, free.length)];
-    }
-    taken.add(site.id);
-
+  return sites.map((site, i) => {
+    const encounter = encounters[i];
     const people = npcsAtSite(site.id);
-    const patron = people[indexFrom(seed + week * 104729, i + 3, people.length)];
-    // Two cards with the same headline read like a copy-paste mistake.
-    let title = contract.title;
-    if (usedTitles.has(title)) {
-      const free = TITLES.filter((t) => !usedTitles.has(t));
-      if (free.length) title = free[indexFrom(seed, i + 7, free.length)];
-    }
-    usedTitles.add(title);
-    const encounter = encounterById(contract.encounterId);
+    const patron = people[i % people.length]!;
+    const [value] = nextRandom((seed + week * 104729 + i * 7919) >>> 0);
     const mechs = encounter.roster.filter((entry) => npcById(entry.npc)?.kind === 'mech').length;
-    const risk: 1 | 2 | 3 = mechs >= 2 ? 3 : mechs === 1 ? 2 : 1;
 
-    board.push({
+    return {
       id: `w${week}-${i}`,
-      week,
       siteId: site.id,
-      patronId: patron?.id ?? 'tally',
-      title,
-      brief: contract.brief,
-      goal: goalFor(contract.objective, site.name),
-      encounterId: contract.encounterId,
-      objective: contract.objective,
-      pay: { tech: contract.bonus.tech, amount: contract.bonus.amount },
-      risk,
-    });
-  }
-
-  return board;
+      patronId: patron.id,
+      title: titles[i],
+      goal: goalFor(encounter.objective, site.name),
+      encounterId: encounter.id,
+      pay: {
+        tech: 2 + (week % 3),
+        amount: 3 + Math.floor(week / 2) + Math.floor(value * 3),
+      },
+      risk: mechs >= 2 ? 3 : mechs === 1 ? 2 : 1,
+    };
+  });
 }
+

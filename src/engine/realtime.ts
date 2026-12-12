@@ -31,6 +31,8 @@ export interface Shot {
 /** Heat bleeds off and Energy tops up between shots, in units per second. */
 const VENT_PER_SEC = 1.3;
 const EP_PER_SEC = 0.55;
+/** Pilot Action Points come back slowly, so Abilities are a choice. */
+const AP_PER_SEC = 0.45;
 
 /** Reactor venting, so a sustained fight is possible without a turn to cool in. */
 export function vent(state: SceneState, dt: number): SceneState {
@@ -40,11 +42,33 @@ export function vent(state: SceneState, dt: number): SceneState {
 
   const heat = Math.max(0, me.heat - VENT_PER_SEC * dt);
   const ep = Math.min(me.maxEp, me.ep + EP_PER_SEC * dt);
-  if (Math.abs(heat - me.heat) < 0.02 && Math.abs(ep - me.ep) < 0.02) return state;
+
+  // Stress results and Vulnerable marks run on a clock too.
+  const pilot = { ...state.pilot };
+  if (pilot.frozenFor) pilot.frozenFor = Math.max(0, pilot.frozenFor - dt);
+  if (pilot.flightFor) pilot.flightFor = Math.max(0, pilot.flightFor - dt);
+  pilot.ap = Math.min(pilot.maxAp, pilot.ap + AP_PER_SEC * dt);
+
+  const units = state.units.map((u) => {
+    if (u.vulnerableFor && u.vulnerableFor > 0) {
+      return { ...u, vulnerableFor: Math.max(0, u.vulnerableFor - dt) };
+    }
+    return u;
+  });
+
+  const quiet =
+    Math.abs(heat - me.heat) < 0.02 &&
+    Math.abs(ep - me.ep) < 0.02 &&
+    Math.abs(pilot.ap - state.pilot.ap) < 0.02 &&
+    !pilot.frozenFor &&
+    !pilot.flightFor &&
+    units.every((u, i) => u.vulnerableFor === state.units[i].vulnerableFor);
+  if (quiet) return state;
 
   return {
     ...state,
-    units: state.units.map((u) => (u.id === me.id ? { ...u, heat, ep } : u)),
+    pilot,
+    units: units.map((u) => (u.id === me.id ? { ...u, heat, ep } : u)),
   };
 }
 
@@ -99,10 +123,11 @@ export function threatFor(state: SceneState): Threat | null {
   if (!weapon) return { ...base, weapon: '', note: 'holding position' };
 
   const me = player(state);
+  const target = state.foot ? { ...me, range: state.foot.range } : me;
   return {
     ...base,
     weapon: weapon.name,
-    note: canReach(weapon, actor, me) ? 'lining up a shot' : 'closing the distance',
+    note: canReach(weapon, actor, target) ? 'lining up a shot' : 'closing the distance',
   };
 }
 
@@ -120,6 +145,10 @@ export function fireNow(
   const me = player(state);
   // A shut-down reactor pulls no triggers; the HUD shows the reboot countdown.
   if (me.shutdown) return { state, shot: null };
+  // Frozen or running for Far Range: no shots until it passes.
+  if (state.pilot.frozenFor || state.pilot.flightFor) return { state, shot: null };
+  // Out of the cockpit there is nothing to fire: the Pilot acts on foot instead.
+  if (state.foot) return { state, shot: null };
   const weapon = me.weapons.find((w) => w.id === weaponId);
   if (!weapon) return { state, shot: null };
 
@@ -150,7 +179,7 @@ export function fireNow(
 /** Moves a band on demand; the cooldown that paces it lives in the HUD. */
 export function moveNow(state: SceneState, direction: 'closer' | 'further'): SceneState {
   if (state.phase !== 'scene' || state.status !== 'playing') return state;
-  if (player(state).shutdown) return state;
+  if (player(state).shutdown || state.pilot.frozenFor || state.foot) return state;
   const before = player(state).range;
   const next = moveBand({ ...state, turn: 'union', moved: false }, direction);
   // At the end of the ladder nothing moved: hand back the same state.

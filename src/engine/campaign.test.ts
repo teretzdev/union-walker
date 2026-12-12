@@ -218,7 +218,6 @@ describe('coming back from a scene', () => {
     const scene = {
       ...newScene(pregen, 'Raider Sweep', buildEncounter(mission.encounterId), 9, {
         unit: campaignUnit(base, pregen),
-        objective: mission.objective,
         missionId: mission.id,
       }),
       status: 'won' as const,
@@ -229,7 +228,7 @@ describe('coming back from a scene', () => {
     const after = applyScene(base, pregen, scene);
     expect(standingOf(after.standing, mission.patronId)).toBe(1);
     expect(after.week).toBe(2);
-    expect(after.board.every((m) => m.week === 2)).toBe(true);
+    expect(after.board.every((m) => m.id.startsWith('w2-'))).toBe(true);
     expect(after.log.some((line) => line.text.includes('marks the job done'))).toBe(true);
 
     const failed = applyScene(base, pregen, { ...scene, status: 'lost' });

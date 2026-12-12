@@ -5,7 +5,6 @@ import type { Unit } from './core';
 import type { Pregen } from '../data/pregens';
 import { GEAR, RAMMING, weaponsFromItems } from '../data/catalogue';
 import type { SceneState } from './scene';
-import { seedFor } from './contracts';
 import {
   generateBoard,
   settleMission,
@@ -51,6 +50,19 @@ export interface Campaign {
   pilotStress: number;
   /** Crawler #279's weekly upkeep is due when false. */
   upkeepPaid: boolean;
+  /** Crawler Tech Level: gates what the workshop can build. */
+  crawlerTech: number;
+  /** Crew aboard, for the crawler sheet. */
+  crew: number;
+  /** Job experience; every 6 points is +1 Pilot AP. */
+  xp: number;
+  /** Extra Pilot AP earned by surviving jobs. */
+  bonusAp: number;
+  /** Lasting injuries: Stress Cap and Max HP lost until the Medbay clears them. */
+  stressCapPenalty: number;
+  maxHpPenalty: number;
+  /** Weeks of Medbay still owed before the penalties clear. */
+  medbayWeeks: number;
   /** Several jobs are posted each week, across the sites around the crawler. */
   board: Mission[];
   /** Reputation with the people out there, keyed by NPC id. */
@@ -75,6 +87,10 @@ export const UPKEEP: Cost = { tech: 3, amount: 5 };
  * up), at the chassis' Tech Level.
  */
 export const SP_PER_SCRAP = 2;
+
+/** A stable seed for a pilot, so a run always posts the same offers. */
+export const seedFor = (pilotId: string): number =>
+  [...pilotId].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) >>> 0, 7);
 
 export const emptyBank = (): ScrapBank => ({ 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 });
 
@@ -137,6 +153,13 @@ export function newCampaign(pregen: Pregen): Campaign {
     pilotHp: pregen.pilot.hp,
     pilotStress: 0,
     upkeepPaid: false,
+    crawlerTech: 3,
+    crew: 240,
+    xp: 0,
+    bonusAp: 0,
+    stressCapPenalty: 0,
+    maxHpPenalty: 0,
+    medbayWeeks: 0,
     board: generateBoard(1, seedFor(pregen.id)),
     standing: {},
     log: [
@@ -197,10 +220,39 @@ export function payUpkeep(c: Campaign): Campaign {
 
 /** Medbay and rack time: free, per the quickstart's downtime rules. */
 export function restCrew(c: Campaign, pregen: Pregen): Campaign {
-  if (c.pilotHp >= pregen.pilot.hp && c.pilotStress === 0) return c;
+  if (c.pilotHp >= pregen.pilot.hp && c.pilotStress === 0 && c.medbayWeeks === 0) return c;
+  const weeks = Math.max(0, c.medbayWeeks - 1);
+  const cleared = weeks === 0;
   return say(
-    { ...c, pilotHp: pregen.pilot.hp, pilotStress: 0 },
-    `${pregen.callsign} takes a week in the Medbay: Hit Points and Stress restored.`,
+    {
+      ...c,
+      pilotHp: pregen.pilot.hp,
+      pilotStress: 0,
+      medbayWeeks: weeks,
+      stressCapPenalty: cleared ? 0 : c.stressCapPenalty,
+      maxHpPenalty: cleared ? 0 : c.maxHpPenalty,
+    },
+    cleared
+      ? `${pregen.callsign} takes a week in the Medbay: Hit Points, Stress and old injuries restored.`
+      : `${pregen.callsign} takes a week in the Medbay. ${weeks} more week${weeks === 1 ? '' : 's'} of recovery.`,
+  );
+}
+
+/** The Pilot's real caps, after lasting injuries. */
+export const pilotMaxHp = (c: Campaign, pregen: Pregen): number => Math.max(1, pregen.pilot.hp - c.maxHpPenalty);
+export const pilotStressCap = (c: Campaign, pregen: Pregen): number => Math.max(1, pregen.pilot.stress - c.stressCapPenalty);
+
+/** Raising the crawler's Tech Level costs scrap of its current level. */
+export const crawlerUpgradeCost = (c: Campaign): Cost => ({ tech: Math.min(6, c.crawlerTech) as TechLevel, amount: c.crawlerTech * 4 });
+
+export function upgradeCrawler(c: Campaign): Campaign {
+  if (c.crawlerTech >= 6) return c;
+  const cost = crawlerUpgradeCost(c);
+  const bank = payFrom(c.scrap, cost.tech, cost.amount);
+  if (!bank) return c;
+  return say(
+    { ...c, scrap: bank, crawlerTech: c.crawlerTech + 1 },
+    `Crawler #279 reaches Tech Level ${c.crawlerTech + 1}. The workshop can build better gear.`,
   );
 }
 
@@ -318,6 +370,24 @@ export function applyScene(c: Campaign, pregen: Pregen, scene: SceneState): Camp
   next.pilotStress = scene.pilot.stress;
   next.week = c.week + 1;
   next.upkeepPaid = false;
+
+  // A lasting injury follows the Pilot home and costs Medbay weeks.
+  if (scene.injury === 'minor') {
+    next.stressCapPenalty = c.stressCapPenalty + 2;
+    next.medbayWeeks = Math.max(c.medbayWeeks, 1);
+  } else if (scene.injury === 'major') {
+    next.maxHpPenalty = c.maxHpPenalty + 2;
+    next.medbayWeeks = Math.max(c.medbayWeeks, 2);
+  } else if (scene.injury === 'unconscious') {
+    next.medbayWeeks = Math.max(c.medbayWeeks, 1);
+  }
+
+  // Experience: a win is worth more than a hard lesson.
+  next.xp = c.xp + (scene.status === 'won' ? 2 : 1);
+  if (next.xp >= 6) {
+    next.xp -= 6;
+    next.bonusAp = c.bonusAp + 1;
+  }
   if (mission && settled) {
     next.standing = shiftStanding(next.standing, mission.patronId, settled.delta);
   }
@@ -401,6 +471,13 @@ function hydrate(parsed: Campaign): Campaign {
     upkeepPaid: Boolean(parsed.upkeepPaid),
     pilotHp: typeof parsed.pilotHp === 'number' ? parsed.pilotHp : 0,
     pilotStress: typeof parsed.pilotStress === 'number' ? parsed.pilotStress : 0,
+    crawlerTech: typeof parsed.crawlerTech === 'number' ? parsed.crawlerTech : 3,
+    crew: typeof parsed.crew === 'number' ? parsed.crew : 240,
+    xp: typeof parsed.xp === 'number' ? parsed.xp : 0,
+    bonusAp: typeof parsed.bonusAp === 'number' ? parsed.bonusAp : 0,
+    stressCapPenalty: typeof parsed.stressCapPenalty === 'number' ? parsed.stressCapPenalty : 0,
+    maxHpPenalty: typeof parsed.maxHpPenalty === 'number' ? parsed.maxHpPenalty : 0,
+    medbayWeeks: typeof parsed.medbayWeeks === 'number' ? parsed.medbayWeeks : 0,
     // A save from before the job board still gets a full week of offers.
     board:
       Array.isArray(parsed.board) && parsed.board.length

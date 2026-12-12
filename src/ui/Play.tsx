@@ -1,10 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RANGE_BANDS, rangeIndex } from '../engine/core';
-import { DEFAULT_OBJECTIVE, objectiveLabel, player, type SceneState } from '../engine/scene';
+import {
+  DEFAULT_OBJECTIVE,
+  FOOT_COST,
+  dismount,
+  footAction,
+  objectiveLabel,
+  player,
+  remount,
+  useAbility,
+  useGear,
+  type FootAction,
+  type SceneState,
+} from '../engine/scene';
 import { fireNow, moveNow, npcVolley, reboot, threatFor, vent, type Shot } from '../engine/realtime';
 import { canFire, rearm, retarget, weaponCharge } from '../engine/pacing';
 import { record, serialise, startRecording, type FightRecording } from '../engine/recorder';
 import { PREGENS } from '../data/pregens';
+import { GEAR } from '../data/catalogue';
 import { BAND_LABEL, Gauge } from './Instruments';
 import { World } from './World';
 import Sheets from './Sheets';
@@ -159,6 +172,8 @@ export default function Play({ state, setState, onReturn, resume = false }: Prop
 
   const chosen = state.units.find((u) => u.id === target) ?? null;
   const now = performance.now();
+  const locked = !!state.pilot.frozenFor || !!state.pilot.flightFor;
+  const gearActions = [...me.systems, ...me.modules].filter((name) => GEAR[name]?.action);
 
   /** One attack: roll, Push and consequence all resolve before the next tick. */
   const fire = (weaponId: string) => {
@@ -167,7 +182,7 @@ export default function Play({ state, setState, onReturn, resume = false }: Prop
     const weapon = meNow.weapons.find((w) => w.id === weaponId);
     const targetUnit = current.units.find((u) => u.id === target) ?? null;
     const firedAt = performance.now();
-    if (!liveNow || !weapon || !targetUnit) return;
+    if (!liveNow || locked || !weapon || !targetUnit) return;
     if (!canFire(weapon, meNow, targetUnit, cool.current[weaponId], firedAt)) return;
 
     const result = fireNow(current, targetUnit.id, weaponId, pushArmed);
@@ -189,8 +204,53 @@ export default function Play({ state, setState, onReturn, resume = false }: Prop
     }, 90);
   };
 
+  const usePilotAbility = (name: string) => {
+    if (!liveNow) return;
+    const next = useAbility(live.current, name);
+    if (next === live.current) return;
+    live.current = next;
+    setState(() => next);
+    audio.click();
+  };
+
+  const useMountedGear = (name: string) => {
+    if (!liveNow) return;
+    const next = useGear(live.current, name);
+    if (next === live.current) return;
+    live.current = next;
+    setState(() => next);
+    audio.click();
+  };
+
+  const onFoot = (action: FootAction) => {
+    if (!liveNow) return;
+    const next = footAction(live.current, action);
+    if (next === live.current) return;
+    live.current = next;
+    setState(() => next);
+    audio.click();
+  };
+
+  const climbOut = () => {
+    if (!liveNow) return;
+    const next = dismount(live.current);
+    if (next === live.current) return;
+    live.current = next;
+    setState(() => next);
+    audio.click();
+  };
+
+  const climbIn = () => {
+    if (!liveNow) return;
+    const next = remount(live.current);
+    if (next === live.current) return;
+    live.current = next;
+    setState(() => next);
+    audio.click();
+  };
+
   const move = (direction: 'closer' | 'further') => {
-    if (!liveNow || performance.now() < moveReady.current) return;
+    if (!liveNow || locked || performance.now() < moveReady.current) return;
     const next = moveNow(live.current, direction);
     if (next === live.current) return;
     moveReady.current = performance.now() + MOVE_COOLDOWN_MS;
@@ -264,6 +324,10 @@ export default function Play({ state, setState, onReturn, resume = false }: Prop
               REACTOR DOWN{me.rebootFor ? ` · ${me.rebootFor.toFixed(1)}s` : ''}
             </span>
           )}
+          {state.pilot.frozenFor ? <span className="hud-chip alarm">FROZEN</span> : null}
+          {state.pilot.flightFor ? <span className="hud-chip alarm">FALLING BACK</span> : null}
+          {state.foot ? <span className="hud-chip hot">ON FOOT · {state.foot.range}</span> : null}
+          {state.foot?.hidden ? <span className="hud-chip">HIDDEN</span> : null}
         </div>
         <div className="hud-top-right">
           <button
@@ -378,6 +442,7 @@ export default function Play({ state, setState, onReturn, resume = false }: Prop
             <Gauge label="Heat" value={Math.round(me.heat)} max={me.heatCap} tone="heat" />
             <Gauge label="Energy" value={Math.floor(me.ep)} max={me.maxEp} tone="ep" />
             <Gauge label="Pilot HP" value={Math.round(state.pilot.hp)} max={state.pilot.maxHp} tone="hp" />
+            <Gauge label="AP" value={Math.floor(state.pilot.ap)} max={state.pilot.maxAp} tone="ep" />
           </div>
         </div>
 
@@ -390,7 +455,7 @@ export default function Play({ state, setState, onReturn, resume = false }: Prop
                 <button
                   className={`weapon ${ready ? 'ready' : ''} ${me.extraAction ? 'surge' : ''}`}
                   onClick={() => fire(w.id)}
-                  disabled={!ready}
+                  disabled={!ready || locked || !!state.foot}
                   title={me.extraAction ? 'Reactor Overdrive: the next shot skips its recycle' : w.name}
                 >
                   <span className="w-dmg">{w.damage}</span>
@@ -415,11 +480,72 @@ export default function Play({ state, setState, onReturn, resume = false }: Prop
           })}
         </ul>
 
+        <div className="rail-actions">
+          {state.foot ? (
+            <>
+              <button className="hud-btn action" onClick={() => onFoot('move')} disabled={!liveNow || locked}>
+                Move <em>{FOOT_COST.move} AP</em>
+              </button>
+              <button
+                className="hud-btn action"
+                onClick={() => onFoot('hide')}
+                disabled={!liveNow || locked || state.foot.hidden}
+              >
+                Hide <em>{FOOT_COST.hide} AP</em>
+              </button>
+              <button className="hud-btn action" onClick={() => onFoot('hack')} disabled={!liveNow || locked}>
+                Hack <em>{FOOT_COST.hack} AP</em>
+              </button>
+              <button className="hud-btn action" onClick={() => onFoot('repair')} disabled={!liveNow || locked}>
+                Repair <em>{FOOT_COST.repair} AP</em>
+              </button>
+              <button className="hud-btn action" onClick={climbIn} disabled={!liveNow || locked}>
+                Remount
+              </button>
+            </>
+          ) : (
+            <button
+              className="hud-btn action"
+              onClick={climbOut}
+              disabled={!liveNow || locked || me.destroyed || me.inoperable}
+              title="Leave the cockpit and act on foot"
+            >
+              Dismount <em>free</em>
+            </button>
+          )}
+          {!state.foot &&
+            state.abilities
+              .filter((a) => a.effect)
+              .map((a) => (
+                <button
+                  key={a.name}
+                  className="hud-btn action"
+                  onClick={() => usePilotAbility(a.name)}
+                  disabled={!liveNow || state.usedAbilities.includes(a.name) || state.pilot.ap < a.cost}
+                  title={a.text}
+                >
+                  {a.name} <em>{a.cost} AP</em>
+                </button>
+              ))}
+          {!state.foot &&
+            gearActions.map((name) => (
+              <button
+                key={name}
+                className="hud-btn action"
+                onClick={() => useMountedGear(name)}
+                disabled={!liveNow || state.usedGear.includes(name) || me.ep < (GEAR[name]?.action?.ep ?? 0)}
+                title={GEAR[name]?.detail}
+              >
+                {name} <em>{GEAR[name]?.action?.ep ?? 0} EP</em>
+              </button>
+            ))}
+        </div>
+
         <div className="rail-move">
-          <button className="hud-btn" onClick={() => move('closer')} disabled={!liveNow}>
+          <button className="hud-btn" onClick={() => move('closer')} disabled={!liveNow || locked || !!state.foot}>
             Advance
           </button>
-          <button className="hud-btn" onClick={() => move('further')} disabled={!liveNow}>
+          <button className="hud-btn" onClick={() => move('further')} disabled={!liveNow || locked || !!state.foot}>
             Fall back
           </button>
           <span className="rail-legal">Powered by Salvage · OGL 1.0b</span>

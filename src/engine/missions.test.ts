@@ -9,7 +9,7 @@ import {
   standingLabel,
   standingOf,
 } from './missions';
-import { seedFor } from './contracts';
+import { seedFor } from './campaign';
 import { ENCOUNTERS } from '../data/npcs';
 import { siteById, worldNpc } from '../data/world';
 
@@ -21,13 +21,16 @@ describe('the job board', () => {
     expect(generateBoard(4, 4242)).not.toEqual(generateBoard(3, 4242));
   });
 
-  it('posts a full board from different sites', () => {
+  it('posts a full board from different sites, never from home', () => {
     for (let week = 1; week <= 12; week++) {
       const board = boardFor(week);
       expect(board.length).toBe(BOARD_SIZE);
       expect(new Set(board.map((m) => m.siteId)).size).toBe(BOARD_SIZE);
       expect(new Set(board.map((m) => m.id)).size).toBe(BOARD_SIZE);
       expect(new Set(board.map((m) => m.title)).size).toBe(BOARD_SIZE);
+      expect(new Set(board.map((m) => m.encounterId)).size).toBe(BOARD_SIZE);
+      expect(new Set(board.map((m) => m.goal)).size).toBe(BOARD_SIZE);
+      expect(board.some((m) => m.siteId === 'crawler')).toBe(false);
     }
   });
 
@@ -45,12 +48,6 @@ describe('the job board', () => {
     }
   });
 
-  it('keeps the objective the encounter was built around', () => {
-    for (const mission of boardFor(5)) {
-      const encounter = ENCOUNTERS.find((e) => e.id === mission.encounterId)!;
-      expect(mission.objective).toEqual(encounter.objective);
-    }
-  });
 });
 
 describe('standing', () => {
@@ -91,13 +88,10 @@ describe('standing', () => {
   });
 
   it('has a line for every level of the ledger', () => {
-    const warm = spokenLine('mae', 2);
-    const wary = spokenLine('mae', 0);
-    const cold = spokenLine('mae', -2);
-    expect(warm.length).toBeGreaterThan(0);
-    expect(wary.length).toBeGreaterThan(0);
-    expect(cold.length).toBeGreaterThan(0);
+    const mae = worldNpc('mae')!;
+    const warm = spokenLine(mae, 2);
+    const wary = spokenLine(mae, 0);
+    const cold = spokenLine(mae, -2);
     expect(new Set([warm, wary, cold]).size).toBe(3);
-    expect(spokenLine('nobody', 0)).toBe('');
   });
 });

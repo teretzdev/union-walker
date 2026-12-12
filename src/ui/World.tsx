@@ -3,10 +3,12 @@
 import { useEffect, useRef } from 'react';
 import { createBattlefield, type BattleUnitView } from '../world/battle';
 import { createBay } from '../world/bay';
+import { createCrawlerRun } from '../world/crawler';
 import { createTitle } from '../world/title';
 import type { WalkerVariant } from '../three/walkerModel';
+import { DEFAULT_QUALITY, type Quality } from '../world/quality';
 
-export type WorldMode = 'battle' | 'bay' | 'title';
+export type WorldMode = 'battle' | 'bay' | 'title' | 'crawler';
 
 interface Props {
   mode: WorldMode;
@@ -17,12 +19,25 @@ interface Props {
   target?: string | null;
   onPick?: (id: string | null) => void;
   shot?: { n: number; from: string; to: string } | null;
+  /** Crawler only: how much of the walking town to build. */
+  quality?: Quality;
   /** Bay only. */
   variant?: WalkerVariant;
   damaged?: boolean;
 }
 
-export function World({ mode, className = '', units, playerId, target, onPick, shot, variant, damaged }: Props) {
+export function World({
+  mode,
+  className = '',
+  units,
+  playerId,
+  target,
+  onPick,
+  shot,
+  quality = DEFAULT_QUALITY,
+  variant,
+  damaged,
+}: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const api = useRef<{ sync?: (u: BattleUnitView[]) => void; setTarget?: (id: string | null) => void; fire?: (a: string, b: string) => void; resize?: () => void; dispose?: () => void } | null>(null);
   const pickRef = useRef(onPick);
@@ -38,6 +53,8 @@ export function World({ mode, className = '', units, playerId, target, onPick, s
         handle = createBattlefield(canvas, units ?? [], playerId ?? '', (id) => pickRef.current?.(id));
       } else if (mode === 'bay') {
         handle = createBay(canvas, { variant, damaged });
+      } else if (mode === 'crawler') {
+        handle = createCrawlerRun(canvas, quality);
       } else {
         handle = createTitle(canvas);
       }
@@ -56,7 +73,7 @@ export function World({ mode, className = '', units, playerId, target, onPick, s
     };
     // the scene is built once per screen; state is pushed in below
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode]);
+  }, [mode, quality]);
 
   useEffect(() => {
     api.current?.sync?.(units ?? []);

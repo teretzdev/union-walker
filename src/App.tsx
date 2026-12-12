@@ -9,6 +9,8 @@ import {
   loadCampaign,
   loadScene,
   newCampaign,
+  pilotMaxHp,
+  pilotStressCap,
   saveCampaign,
   saveScene,
   type Campaign,
@@ -61,9 +63,12 @@ export default function App() {
         unit: campaignUnit(campaign, pregen),
         pilotHp: campaign.pilotHp,
         pilotStress: campaign.pilotStress,
-        objective: mission?.objective ?? encounter.objective,
+        objective: encounter.objective,
         bonus,
         missionId: mission?.id,
+        pilotMaxHp: pilotMaxHp(campaign, pregen),
+        pilotStressCap: pilotStressCap(campaign, pregen),
+        bonusAp: campaign.bonusAp,
       }),
     );
     setResumed(false);
@@ -85,7 +90,7 @@ export default function App() {
   };
 
   return (
-    <div className="app">
+    <div className={`app${campaign && !scene && !replay ? ' app-hub' : ''}`}>
       <header className="topbar">
         <div className="brand">
           <span className="brand-mark">SU</span>

@@ -188,6 +188,16 @@ export const ENCOUNTERS: Encounter[] = [
     ],
     objective: { kind: 'survive', volleys: 6 },
   },
+  {
+    id: 'toll-road',
+    name: 'Toll Road',
+    blurb: 'A cargo Mule and a squad with a rifle. Someone has decided the road belongs to them.',
+    roster: [
+      { npc: 'mule-hauler', range: 'Medium' },
+      { npc: 'trooper', range: 'Close' },
+    ],
+    objective: { kind: 'destroy' },
+  },
 ];
 
 export const encounterById = (encounterId: string): Encounter =>

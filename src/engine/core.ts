@@ -62,6 +62,18 @@ export interface Unit {
   extraAction?: boolean;
   /** Advanced Shield Dome: active until deactivated, burning EP against damage. */
   shieldActive?: boolean;
+  /** Gear or an Ability has lined up the next shot: it cannot miss. */
+  autoHit?: boolean;
+  /** Chaff is up: the next incoming shot misses. */
+  chaff?: boolean;
+  /** Evasion is up: the next incoming hit is rerolled, lower result stands. */
+  evasion?: boolean;
+  /** Snipe is up: the next ranged attack deals double damage. */
+  snipe?: boolean;
+  /** Flat bonus to the next attack, from gear such as Offensive Protocols. */
+  nextBonus?: number;
+  /** Seconds left as a Vulnerable target: damage against it doubles. */
+  vulnerableFor?: number;
   chassisAbility?: string;
   critTable: 'standard' | 'reinforced';
   shutdown: boolean;

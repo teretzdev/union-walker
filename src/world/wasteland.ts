@@ -8,6 +8,8 @@ export interface Wasteland {
   textures: any;
   materials: any;
   update(dt: number, t: number): void;
+  /** Slides the ground texture back by `metres`, so a still vehicle reads as moving. */
+  scroll(metres: number): void;
 }
 
 /** Renderer with the tone mapping the imported art was graded for. */
@@ -209,9 +211,15 @@ export function buildWasteland(renderer: THREE.WebGLRenderer, scene: THREE.Scene
   );
   scene.add(dustPoints);
 
+  // One ground-texture repeat covers 12 m of terrain (plane 3*size, repeat size/4).
+  const metresPerRepeat = 12;
+
   return {
     textures,
     materials: null,
+    scroll(metres) {
+      groundTex.offset.x += metres / metresPerRepeat;
+    },
     update(dt) {
       const pos = dustGeo.getAttribute('position') as THREE.BufferAttribute;
       const arr = pos.array as Float32Array;

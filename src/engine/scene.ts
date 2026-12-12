@@ -2,6 +2,8 @@ import {
   CRIT_DAMAGE_TABLE,
   CRIT_INJURY_TABLE,
   REACTOR_TABLE,
+  STRESS_TABLE,
+  type StressKind,
   REBOOT_SECONDS,
   type TableRow,
   type CritDamageKind,
@@ -17,7 +19,8 @@ import {
   rollD20,
 } from './core';
 import { absorbWithShield, applyDamage, canReach, computeDamage, SHIELD_DOME, type DamageResult } from './combat';
-import type { Pregen } from '../data/pregens';
+import type { Ability, Pregen } from '../data/pregens';
+import { GEAR } from '../data/catalogue';
 
 export interface LogLine {
   id: number;
@@ -38,6 +41,10 @@ export interface PilotState {
   maxAp: number;
   stress: number;
   stressCap: number;
+  /** Seconds left frozen by a Stress Check. */
+  frozenFor?: number;
+  /** Seconds left running for Far Range after a Flight result. */
+  flightFor?: number;
 }
 
 export interface PendingAttack {
@@ -82,6 +89,16 @@ export interface SceneState {
   /** The job board offer this scene answers, if any. */
   missionId?: string;
   pilot: PilotState;
+  /** The Pilot's Abilities, copied in so the scene can use them. */
+  abilities: Ability[];
+  /** Abilities already spent this scene. */
+  usedAbilities: string[];
+  /** Mounted gear already used this scene. */
+  usedGear: string[];
+  /** What the Pilot carries home from a Critical Injury, if anything. */
+  injury?: 'minor' | 'major' | 'unconscious' | 'death';
+  /** Set while the Pilot is out of the cockpit and acting on foot. */
+  foot: { range: RangeBand; hidden: boolean } | null;
   moved: boolean;
   acted: boolean;
   pushed: boolean;
@@ -176,6 +193,10 @@ export interface SceneStart {
   bonus?: ScrapPile | null;
   /** The job board offer this scene answers. */
   missionId?: string;
+  /** Campaign injuries and advancement, carried into the Pilot's sheet. */
+  pilotMaxHp?: number;
+  pilotStressCap?: number;
+  bonusAp?: number;
 }
 
 export function newScene(
@@ -186,17 +207,18 @@ export function newScene(
   start: SceneStart = {},
 ): SceneState {
   const mech = start.unit ?? pregen.toUnit('mech');
+  const maxAp = pregen.pilot.ap + (start.bonusAp ?? 0);
   const pilot: PilotState = {
     hp: start.pilotHp ?? pregen.pilot.hp,
-    maxHp: pregen.pilot.hp,
-    ap: pregen.pilot.ap,
-    maxAp: pregen.pilot.ap,
+    maxHp: start.pilotMaxHp ?? pregen.pilot.hp,
+    ap: maxAp,
+    maxAp,
     stress: start.pilotStress ?? 0,
-    stressCap: pregen.pilot.stress,
+    stressCap: start.pilotStressCap ?? pregen.pilot.stress,
   };
 
-  // "You Shot First" sets the opener; otherwise roll the initiative table.
-  const opening: 'union' | 'npc' = pregen.id === 'scout' ? 'union' : 'union';
+  // The live stage has no turns: the Union always gets the first action.
+  const opening: 'union' | 'npc' = 'union';
 
   return {
     title: encounterName,
@@ -211,6 +233,10 @@ export function newScene(
     playerId: mech.id,
     missionId: start.missionId,
     pilot,
+    abilities: [...pregen.pilot.abilities],
+    usedAbilities: [],
+    usedGear: [],
+    foot: null,
     moved: false,
     acted: false,
     pushed: false,
@@ -256,12 +282,26 @@ export function beginAttack(state: SceneState, targetId: string, weaponId: strin
     };
   }
 
-  const [roll, nextSeed] = draw(state.seed);
+  // Unwieldy gear cannot be fired on the move.
+  if (weapon.traits.includes('Unwieldy') && state.moved) {
+    return { ...state, log: push(state.log, 'system', `${weapon.name} is Unwieldy: it cannot fire after a move.`) };
+  }
+
+  // A lined-up shot (gear or an Ability) cannot miss.
+  const [rolled, nextSeed] = draw(state.seed);
+  const roll = me.autoHit ? 11 : rolled;
   const band = rollBand(roll);
   const bandLabel =
     band === 'nailed' ? 'Nailed It' : band === 'success' ? 'Success' : band === 'tough' ? 'Tough Choice' : band === 'failure' ? 'Failure' : 'Cascade Failure';
 
   let next: SceneState = { ...state, seed: nextSeed, pending: { targetId, weaponId, roll, pushed: false } };
+  if (me.autoHit) {
+    next = {
+      ...next,
+      units: next.units.map((u) => (u.id === me.id ? { ...u, autoHit: false } : u)),
+      log: push(next.log, 'system', 'The shot is lined up: it cannot miss.'),
+    };
+  }
   if (weapon.heat) next = spendHeat(next, weapon.heat, `${weapon.name} runs hot`);
   if (weapon.ep) next = { ...next, units: next.units.map((u) => (u.id === next.playerId ? { ...u, ep: u.ep - (weapon.ep ?? 0) } : u)) };
 
@@ -399,8 +439,35 @@ export function acceptRoll(state: SceneState): SceneState {
   let target = unitById(state, targetId);
   if (!weapon || !target) return { ...state, pending: null };
 
-  const { amount, label } = attackBonus(me, target);
-  const result = computeDamage({ roll, weapon, attacker: me, target: { ...target, traits: target.traits }, bonus: amount });
+  const base = attackBonus(me, target);
+  const traitBonus =
+    (weapon.traits.includes('Targeter') ? 1 : 0) +
+    (weapon.traits.includes('Deadly') ? 2 : 0) +
+    (me.nextBonus ?? 0);
+  const amount = base.amount + traitBonus;
+  const label = [base.label, traitBonus ? `+${traitBonus} gear` : null].filter(Boolean).join(', ') || undefined;
+  // Guided weapons need no line of sight and always hit.
+  const guided = weapon.traits.includes('Guided') && rollBand(roll) === 'failure';
+  const result = computeDamage({
+    roll: guided ? 11 : roll,
+    weapon,
+    attacker: me,
+    target: { ...target, traits: target.traits },
+    bonus: amount,
+  });
+  if (guided) result.notes.push('Guided: the shot still lands');
+  if (me.snipe && result.hit) {
+    result.amount *= 2;
+    result.notes.push('Snipe: double damage');
+  }
+  if (target.vulnerableFor && target.vulnerableFor > 0 && result.hit) {
+    result.amount *= 2;
+    result.notes.push('Vulnerable: double damage');
+  }
+  if (weapon.traits.includes('Anti-Organic') && target.kind !== 'mech' && result.hit) {
+    result.amount *= 2;
+    result.notes.push('Anti-Organic: double damage');
+  }
 
   let next: SceneState = { ...state, pending: null, acted: true };
 
@@ -440,16 +507,93 @@ export function acceptRoll(state: SceneState): SceneState {
     next = { ...next, units: next.units.map((u) => (u.id === targetId ? target : u)) };
   }
 
+  // The shot's own side effects: heat, jamming, and blast.
+  if (weapon.traits.includes('Overheat')) {
+    next = spendHeat(next, 2, `${weapon.name} overheats`);
+  }
+  if (weapon.traits.includes('Jamming') && target.kind === 'mech' && !target.destroyed) {
+    next = {
+      ...next,
+      units: next.units.map((u) => (u.id === target.id ? { ...u, heat: Math.min(u.heatCap, u.heat + 1) } : u)),
+      log: push(next.log, 'heat', `Jamming: ${target.name} gains 1 Heat.`),
+    };
+  }
+  const blast = weapon.traits.find((t) => t.startsWith('Area Effect'))?.match(/\((\d+)\)/);
+  if (blast && result.hit) {
+    const splash = Number(blast[1]);
+    const others = next.units.filter(
+      (u) => u.side === 'npc' && u.id !== target.id && !u.destroyed && !u.inoperable && u.range === target.range,
+    );
+    if (others.length) {
+      next = {
+        ...next,
+        units: next.units.map((u) =>
+          others.some((o) => o.id === u.id) ? { ...u, sp: Math.max(0, u.sp - splash), hp: Math.max(0, u.hp - splash) } : u,
+        ),
+        log: push(next.log, 'hit', `Blast: ${splash} damage to ${others.map((o) => o.name).join(', ')} at ${target.range} Range.`),
+      };
+    }
+  }
+  if (me.snipe) {
+    next = { ...next, units: next.units.map((u) => (u.id === me.id ? { ...u, snipe: false } : u)) };
+  }
+  if (me.nextBonus) {
+    next = { ...next, units: next.units.map((u) => (u.id === me.id ? { ...u, nextBonus: 0 } : u)) };
+  }
+
   return checkVictory(next);
+}
+
+/** Stress Check: d20 at or under current Stress means the Pilot cracks. */
+export function stressCheck(
+  seed: number,
+  stress: number,
+): { seed: number; check: number; row: TableRow<StressKind> | null } {
+  const [check, next] = draw(seed);
+  if (check === 20 || check > stress) return { seed: next, check, row: null };
+  const [tableRoll, seed2] = draw(next);
+  return { seed: seed2, check, row: lookupRow(STRESS_TABLE, tableRoll) };
 }
 
 function pilotStressCheck(state: SceneState, reason: string): SceneState {
   const stress = Math.min(state.pilot.stressCap, state.pilot.stress + 2);
-  return {
+  let next: SceneState = {
     ...state,
     pilot: { ...state.pilot, stress },
     log: push(state.log, 'heat', `${reason}: Pilot +2 Stress (${stress}/${state.pilot.stressCap}).`),
   };
+
+  const result = stressCheck(next.seed, stress);
+  next = { ...next, seed: result.seed };
+  if (!result.row) return next;
+
+  next = {
+    ...next,
+    log: push(next.log, 'table', `Stress Check ${result.check} against ${stress} — ${result.row.title}. ${result.row.effect}`),
+  };
+  return applyStressResult(next, result.row.kind);
+}
+
+function applyStressResult(state: SceneState, kind: string): SceneState {
+  switch (kind) {
+    case 'flow':
+      return {
+        ...state,
+        units: state.units.map((u) => (u.id === state.playerId ? { ...u, extraAction: true } : u)),
+      };
+    case 'frozen':
+      return { ...state, pilot: { ...state.pilot, frozenFor: 2.5 } };
+    case 'fumble':
+      return { ...state, pilot: { ...state.pilot, ap: Math.max(0, state.pilot.ap - 2) } };
+    case 'flounder':
+      return { ...state, pilot: { ...state.pilot, stress: Math.min(state.pilot.stressCap, state.pilot.stress + 2) } };
+    case 'flight': {
+      const moved = moveBand({ ...state, turn: 'union', moved: false }, 'further');
+      return { ...moved, pilot: { ...moved.pilot, flightFor: 3 } };
+    }
+    default:
+      return state;
+  }
 }
 
 function rollCritical(state: SceneState, target: Unit): SceneState {
@@ -502,6 +646,10 @@ function rollCritical(state: SceneState, target: Unit): SceneState {
       seed: seed2,
       log: push(next.log, 'table', `No escape system: the Pilot rolls on Critical Injury → d20: ${injuryRoll} — ${injury.title}.`),
     };
+    next = {
+      ...next,
+      injury: injury.kind === 'death' ? 'death' : injury.kind === 'major' ? 'major' : injury.kind === 'minor' ? 'minor' : 'unconscious',
+    };
     if (injury.kind === 'death') {
       next = {
         ...next,
@@ -535,6 +683,7 @@ function pilotAfterLoss(state: SceneState, me: Unit): SceneState {
   return {
     ...state,
     seed,
+    injury: injury.kind === 'death' ? 'death' : injury.kind === 'major' ? 'major' : injury.kind === 'minor' ? 'minor' : 'unconscious',
     pilot: { ...state.pilot, hp: injury.kind === 'miraculous' ? Math.max(1, state.pilot.hp) : 0 },
     log: push(
       state.log,
@@ -615,6 +764,322 @@ export function moveBand(state: SceneState, direction: 'closer' | 'further'): Sc
     units: state.units.map((u) => (u.id === me.id ? { ...u, range } : u)),
     log: push(state.log, 'turn', `Moves to ${range} Range.`),
   };
+}
+
+/** Breaks one System or Module on the first live hostile, chosen by the seed. */
+function hackTarget(state: SceneState, source: string, targetId?: string): SceneState {
+  const target = targetId
+    ? state.units.find((u) => u.id === targetId && u.side === 'npc' && !u.destroyed && !u.inoperable)
+    : state.units.find((u) => u.side === 'npc' && !u.destroyed && !u.inoperable);
+  if (!target) return state;
+  const [value, seed] = draw(state.seed);
+  const pool = [
+    ...target.systems.map((n) => ({ n, kind: 'system' as const })),
+    ...target.modules.map((n) => ({ n, kind: 'module' as const })),
+  ];
+  if (!pool.length) {
+    return { ...state, seed, log: push(state.log, 'system', `${source}: ${target.name} has nothing left to break.`) };
+  }
+  const pick = pool[(value - 1) % pool.length]!;
+  const units = state.units.map((u) =>
+    u.id === target.id
+      ? {
+          ...u,
+          systems: pick.kind === 'system' ? u.systems.filter((n) => n !== pick.n) : u.systems,
+          modules: pick.kind === 'module' ? u.modules.filter((n) => n !== pick.n) : u.modules,
+        }
+      : u,
+  );
+  return { ...state, seed, units, log: push(state.log, 'table', `${source}: ${target.name}'s ${pick.n} is destroyed.`) };
+}
+
+/** Uses one of the Pilot's Abilities. Each is once per scene and costs AP. */
+export function useAbility(state: SceneState, name: string): SceneState {
+  if (state.phase !== 'scene' || state.status !== 'playing') return state;
+  const ability = state.abilities.find((a) => a.name === name);
+  if (!ability?.effect || ability.kind === 'passive') return state;
+  if (state.usedAbilities.includes(name)) return state;
+  if (state.pilot.ap < ability.cost) {
+    return {
+      ...state,
+      log: push(state.log, 'system', `${name}: not enough AP (${Math.floor(state.pilot.ap)}/${ability.cost}).`),
+    };
+  }
+
+  const me = player(state);
+  let next: SceneState = {
+    ...state,
+    pilot: { ...state.pilot, ap: state.pilot.ap - ability.cost },
+    usedAbilities: [...state.usedAbilities, name],
+  };
+  const target = next.units.find((u) => u.side === 'npc' && !u.destroyed && !u.inoperable);
+  const effect = ability.effect;
+
+  switch (effect.kind) {
+    case 'repair': {
+      const sp = Math.min(me.maxSp, me.sp + effect.amount);
+      next = {
+        ...next,
+        units: next.units.map((u) => (u.id === me.id ? { ...u, sp } : u)),
+        log: push(next.log, 'system', `${name}: ${sp - me.sp} Structure restored (${sp}/${me.maxSp} SP).`),
+      };
+      break;
+    }
+    case 'stress': {
+      const stress = Math.max(0, next.pilot.stress - effect.amount);
+      next = {
+        ...next,
+        pilot: { ...next.pilot, stress },
+        log: push(next.log, 'system', `${name}: Stress down to ${stress}/${next.pilot.stressCap}.`),
+      };
+      break;
+    }
+    case 'move':
+      next = moveBand({ ...next, turn: 'union', moved: false }, 'closer');
+      next = { ...next, log: push(next.log, 'system', `${name}: the Pilot repositions.`) };
+      break;
+    case 'snipe':
+      next = {
+        ...next,
+        units: next.units.map((u) => (u.id === me.id ? { ...u, snipe: true } : u)),
+        log: push(next.log, 'system', `${name}: the next ranged attack deals double damage.`),
+      };
+      break;
+    case 'taunt':
+      next = { ...next, log: push(next.log, 'system', `${name}: every hostile turns on ${me.name}.`) };
+      break;
+    case 'vulnerable':
+      if (target) {
+        next = {
+          ...next,
+          units: next.units.map((u) => (u.id === target.id ? { ...u, vulnerableFor: 3 } : u)),
+          log: push(next.log, 'system', `${name}: ${target.name} is Vulnerable.`),
+        };
+      }
+      break;
+    case 'scan':
+      if (target) {
+        next = {
+          ...next,
+          log: push(
+            next.log,
+            'system',
+            `${name}: ${target.name} — ${target.sp}/${target.maxSp} SP, ${target.heat}/${target.heatCap} Heat, ${target.range} Range, ${target.weapons.map((w) => w.name).join(', ') || 'unarmed'}.`,
+          ),
+        };
+      }
+      break;
+    case 'hack':
+      next = hackTarget(next, name);
+      break;
+    case 'cargo':
+      next = { ...next, log: push(next.log, 'system', `${name}: +${effect.amount} Cargo Capacity for the trip.`) };
+      break;
+  }
+  return next;
+}
+
+/** Uses one mounted System or Module in a scene. Each is once per scene. */
+export function useGear(state: SceneState, name: string): SceneState {
+  if (state.phase !== 'scene' || state.status !== 'playing') return state;
+  const action = GEAR[name]?.action;
+  if (!action) return state;
+  if (state.usedGear.includes(name)) return state;
+  const me = player(state);
+  if (me.ep < action.ep) {
+    return {
+      ...state,
+      log: push(state.log, 'system', `${name}: not enough Energy (${Math.floor(me.ep)}/${action.ep} EP).`),
+    };
+  }
+
+  let next: SceneState = {
+    ...state,
+    units: state.units.map((u) => (u.id === me.id ? { ...u, ep: u.ep - action.ep } : u)),
+    usedGear: [...state.usedGear, name],
+  };
+  const target = next.units.find((u) => u.side === 'npc' && !u.destroyed && !u.inoperable);
+
+  switch (action.kind) {
+    case 'repair': {
+      const sp = Math.min(me.maxSp, me.sp + action.amount);
+      next = {
+        ...next,
+        units: next.units.map((u) => (u.id === me.id ? { ...u, sp } : u)),
+        log: push(next.log, 'system', `${name}: ${sp - me.sp} Structure patched (${sp}/${me.maxSp} SP).`),
+      };
+      break;
+    }
+    case 'shield':
+      next = {
+        ...next,
+        units: next.units.map((u) => (u.id === me.id ? { ...u, shieldActive: true } : u)),
+        log: push(next.log, 'system', `${name}: the shield is up.`),
+      };
+      break;
+    case 'scan':
+      if (target) {
+        next = {
+          ...next,
+          log: push(
+            next.log,
+            'system',
+            `${name}: ${target.name} — ${target.sp}/${target.maxSp} SP, ${target.heat}/${target.heatCap} Heat, ${target.range} Range, ${target.weapons.map((w) => w.name).join(', ') || 'unarmed'}.`,
+          ),
+        };
+      }
+      break;
+    case 'hack':
+      next = hackTarget(next, name);
+      break;
+    case 'targeter':
+      next = {
+        ...next,
+        units: next.units.map((u) => (u.id === me.id ? { ...u, autoHit: true } : u)),
+        log: push(next.log, 'system', `${name}: the next shot is lined up.`),
+      };
+      break;
+    case 'chaff':
+      next = {
+        ...next,
+        units: next.units.map((u) => (u.id === me.id ? { ...u, chaff: true } : u)),
+        log: push(next.log, 'system', `${name}: chaff is out.`),
+      };
+      break;
+    case 'evasion':
+      next = {
+        ...next,
+        units: next.units.map((u) => (u.id === me.id ? { ...u, evasion: true } : u)),
+        log: push(next.log, 'system', `${name}: evasion protocols are live.`),
+      };
+      break;
+    case 'flare':
+      next = { ...next, log: push(next.log, 'system', `${name}: a reactor flare lights the field to Far Range.`) };
+      break;
+    case 'damage':
+      next = {
+        ...next,
+        units: next.units.map((u) => (u.id === me.id ? { ...u, nextBonus: (u.nextBonus ?? 0) + action.amount } : u)),
+        log: push(next.log, 'system', `${name}: the next attack gains +${action.amount} damage.`),
+      };
+      break;
+    case 'stress': {
+      const stress = Math.max(0, next.pilot.stress - action.amount);
+      next = {
+        ...next,
+        pilot: { ...next.pilot, stress },
+        log: push(next.log, 'system', `${name}: Stress down to ${stress}/${next.pilot.stressCap}.`),
+      };
+      break;
+    }
+    case 'selfdestruct':
+      next = {
+        ...next,
+        units: next.units.map((u) => (u.id === me.id ? { ...u, destroyed: true, sp: 0 } : u)),
+        status: 'lost',
+        log: push(next.log, 'table', `${name}: the reactor blows. The Mech is gone.`),
+      };
+      break;
+  }
+  return next;
+}
+
+export type FootAction = 'move' | 'hide' | 'hack' | 'repair';
+
+/** AP cost of each action the Pilot can take out of the cockpit. */
+export const FOOT_COST: Record<FootAction, number> = { move: 1, hide: 1, hack: 2, repair: 2 };
+
+/** Climb out. The Mech stays where it is, parked and quiet. */
+export function dismount(state: SceneState): SceneState {
+  if (state.foot || state.phase !== 'scene' || state.status !== 'playing') return state;
+  if (state.pilot.frozenFor || state.pilot.flightFor) {
+    return { ...state, log: push(state.log, 'system', 'The Pilot cannot move: frozen or running for Far Range.') };
+  }
+  const me = player(state);
+  if (me.destroyed || me.inoperable) return state;
+  return {
+    ...state,
+    foot: { range: me.range, hidden: false },
+    log: push(state.log, 'turn', `The Pilot climbs out at ${me.range} Range. The ${me.name} stays parked.`),
+  };
+}
+
+/** Climb back in. */
+export function remount(state: SceneState): SceneState {
+  if (!state.foot) return state;
+  if (state.pilot.frozenFor || state.pilot.flightFor) {
+    return { ...state, log: push(state.log, 'system', 'The Pilot cannot climb in: frozen or running for Far Range.') };
+  }
+  return {
+    ...state,
+    foot: null,
+    log: push(state.log, 'turn', 'The Pilot climbs back into the cockpit.'),
+  };
+}
+
+/** One action on foot: move, hide, hack or repair. Each costs AP. */
+export function footAction(state: SceneState, action: FootAction): SceneState {
+  if (!state.foot || state.phase !== 'scene' || state.status !== 'playing') return state;
+  if (state.pilot.frozenFor || state.pilot.flightFor) {
+    return { ...state, log: push(state.log, 'system', 'The Pilot cannot act: frozen or running for Far Range.') };
+  }
+  if (state.pilot.ap < FOOT_COST[action]) {
+    return {
+      ...state,
+      log: push(state.log, 'system', `Not enough AP for ${action} (${Math.floor(state.pilot.ap)}/${FOOT_COST[action]}).`),
+    };
+  }
+
+  const me = player(state);
+  let next: SceneState = { ...state, pilot: { ...state.pilot, ap: state.pilot.ap - FOOT_COST[action] } };
+  const foot = next.foot!;
+
+  switch (action) {
+    case 'move': {
+      const foe = next.units.find((u) => u.side === 'npc' && !u.destroyed && !u.inoperable);
+      const idx = rangeIndex(foot.range);
+      const step = foe && rangeIndex(foe.range) < idx ? -1 : 1;
+      const range = RANGE_BANDS[Math.max(0, Math.min(RANGE_BANDS.length - 1, idx + step))];
+      next = {
+        ...next,
+        foot: { range, hidden: false },
+        log: push(next.log, 'turn', `The Pilot moves on foot to ${range} Range.`),
+      };
+      break;
+    }
+    case 'hide':
+      next = {
+        ...next,
+        foot: { ...foot, hidden: true },
+        log: push(next.log, 'system', 'The Pilot takes cover: the next shot at them misses.'),
+      };
+      break;
+    case 'hack': {
+      const target = next.units.find(
+        (u) => u.side === 'npc' && !u.destroyed && !u.inoperable && distance(foot.range, u.range) <= 1,
+      );
+      if (!target) {
+        next = { ...next, log: push(next.log, 'system', 'Nothing in reach to hack: close to Medium Range first.') };
+        break;
+      }
+      next = hackTarget(next, 'Pilot hack', target.id);
+      break;
+    }
+    case 'repair': {
+      if (foot.range !== me.range) {
+        next = { ...next, log: push(next.log, 'system', `The ${me.name} is at ${me.range} Range: get back to it to repair.`) };
+        break;
+      }
+      const sp = Math.min(me.maxSp, me.sp + 3);
+      next = {
+        ...next,
+        units: next.units.map((u) => (u.id === me.id ? { ...u, sp } : u)),
+        log: push(next.log, 'system', `The Pilot patches the ${me.name}: ${sp - me.sp} Structure restored (${sp}/${me.maxSp} SP).`),
+      };
+      break;
+    }
+  }
+  return next;
 }
 
 /** Ends the Union turn; the NPC group takes one activation, then the round advances. */
@@ -700,13 +1165,30 @@ export function npcActivation(state: SceneState): Volley {
   }
 
   const me = player(next);
+  const foot = next.foot;
+  // On foot the Pilot is the target: a soft body, not a chassis.
+  const targetUnit: Unit = foot
+    ? {
+        ...me,
+        kind: 'pilot',
+        range: foot.range,
+        sp: next.pilot.hp,
+        maxSp: next.pilot.maxHp,
+        hp: next.pilot.hp,
+        maxHp: next.pilot.maxHp,
+        traits: [],
+        systems: [],
+        modules: [],
+        weapons: [],
+      }
+    : me;
   const weapon = actor.weapons[0];
   if (!weapon) return { state: checkVictory(next), shot: null };
 
   // Close the distance if nothing can reach.
-  if (!canReach(weapon, actor, me)) {
+  if (!canReach(weapon, actor, targetUnit)) {
     const idx = rangeIndex(actor.range);
-    const targetIdx = rangeIndex(me.range);
+    const targetIdx = rangeIndex(targetUnit.range);
     const step = idx < targetIdx ? Math.min(idx + 1, 3) : Math.max(idx - 1, 0);
     const range: RangeBand = RANGE_BANDS[step];
     next = {
@@ -714,7 +1196,17 @@ export function npcActivation(state: SceneState): Volley {
       units: next.units.map((u) => (u.id === actor.id ? { ...u, range } : u)),
       log: push(next.log, 'turn', `${actor.name} closes to ${range} Range.`),
     };
-    if (!canReach(weapon, { ...actor, range }, me)) return { state: checkVictory(next), shot: null };
+    if (!canReach(weapon, { ...actor, range }, targetUnit)) return { state: checkVictory(next), shot: null };
+  }
+
+  // A hidden Pilot is not a target: the shot goes into cover.
+  if (foot?.hidden) {
+    next = {
+      ...next,
+      foot: { ...foot, hidden: false },
+      log: push(next.log, 'miss', `${actor.name} fires at the Pilot's cover — the shot misses.`),
+    };
+    return { state: checkVictory(next), shot: { from: actor.id, to: me.id, roll: 1, band: 'failure', weapon: weapon.name } };
   }
 
   const current = next.units.find((u) => u.id === actor.id)!;
@@ -743,7 +1235,27 @@ export function npcActivation(state: SceneState): Volley {
     }
   }
 
-  const result = computeDamage({ roll, weapon, attacker, target: me });
+  // Chaff and Evasion answer the shot before it lands.
+  if (me.chaff) {
+    next = {
+      ...next,
+      units: next.units.map((u) => (u.id === me.id ? { ...u, chaff: false } : u)),
+      log: push(next.log, 'system', 'Chaff: the shot loses its lock and misses.'),
+    };
+    return { state: checkVictory(next), shot: { from: actor.id, to: me.id, roll, band: 'failure', weapon: weapon.name } };
+  }
+  if (me.evasion && rollBand(roll) !== 'failure' && rollBand(roll) !== 'cascade') {
+    const [retry, retrySeed] = draw(next.seed);
+    roll = Math.min(roll, retry);
+    next = {
+      ...next,
+      seed: retrySeed,
+      units: next.units.map((u) => (u.id === me.id ? { ...u, evasion: false } : u)),
+      log: push(next.log, 'system', `Evasion Protocols: the hit is rerolled — d20: ${retry}, the lower result stands.`),
+    };
+  }
+
+  const result = computeDamage({ roll, weapon, attacker, target: targetUnit });
   const bandLabel = result.band === 'nailed' ? 'Nailed It' : result.band === 'success' ? 'Success' : result.band === 'tough' ? 'Tough Choice' : result.band === 'failure' ? 'Failure' : 'Cascade Failure';
   next = { ...next, log: push(next.log, 'roll', `${actor.name} fires ${weapon.name} → d20: ${roll} — ${bandLabel}.`) };
 
@@ -751,6 +1263,16 @@ export function npcActivation(state: SceneState): Volley {
 
   if (result.misses) {
     return { state: checkVictory({ ...next, log: push(next.log, 'miss', `The shot goes wide.`) }), shot };
+  }
+
+  if (foot) {
+    const hp = Math.max(0, next.pilot.hp - result.amount);
+    next = {
+      ...next,
+      pilot: { ...next.pilot, hp },
+      log: push(next.log, 'hit', `${actor.name} hits the Pilot for ${result.amount} HP (${hp}/${next.pilot.maxHp}).`),
+    };
+    return { state: checkVictory(next), shot };
   }
 
   next = { ...next, log: push(next.log, 'hit', `${actor.name} hits for ${result.amount} ${result.pool}.`) };
